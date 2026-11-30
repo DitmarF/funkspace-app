@@ -10,6 +10,8 @@ overrides:
   external-editor@3.1.0>tmp: 0.2.7
   '@lhci/cli@0.15.1>uuid': 11.1.1
   lighthouse@12.6.1>puppeteer-core: 25.13.0
+  get-uri@6.0.5>basic-ftp: 6.2.6
+  pac-proxy-agent@9.0.1>get-uri: 8.0.2
   webpack@<5.104.1: 5.111.1
   vite@>=7.0.0 <7.3.7: 7.3.7
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
@@ -26,11 +28,6 @@ overrides:
   qs@>=6.7.0 <6.16.1: 6.16.1
 
 packageExtensionsChecksum: sha256-VbW2HdcfuAb8HR13iJUEQ4pweuzfVmP/Gp6PBWU8atM=
-
-patchedDependencies:
-  basic-ftp@5.3.1:
-    hash: 0949e1140d75f1a08dab7675c886acd0da775fa720cfcbe5dff1d5170d714f46
-    path: patches/basic-ftp@5.3.1.patch
 
 importers:
 
@@ -2196,8 +2193,8 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
-  basic-ftp@5.3.1:
-    resolution: {integrity: sha512-bopVNp6ugyA150DDuZfPFdt1KZ5a94ZDiwX4hMgZDzF+GttD80lEy8kj98kbyhLXnPvhtIo93mdnLIjpCAeeOw==}
+  basic-ftp@6.2.6:
+    resolution: {integrity: sha512-0EjZCaodOz6yiokv2JA1VyKGNdGxULZ+GGlPgG9tm4d+T/bHtX1hUch8CumDneBfpIbiSdn7TaCGwpM+gwsOlw==}
     engines: {node: '>=10.0.0'}
 
   big.js@5.2.2:
@@ -3085,8 +3082,8 @@ packages:
     resolution: {integrity: sha512-b1O07XYq8eRuVzBNgJLstU6FYc1tS6wnMtF1I1D9lE8LxZSOGZ7LhxN54yPP6mGw5f2CkXY2BQUL9Fx41qvcIg==}
     engines: {node: '>= 14'}
 
-  get-uri@8.0.0:
-    resolution: {integrity: sha512-CqtZlMKvfJeY0Zxv8wazDwXmSKmnMnsmNy8j8+wudi8EyG/pMUB1NqHc+Tv1QaNtpYsK9nOYjb7r7Ufu32RPSw==}
+  get-uri@8.0.2:
+    resolution: {integrity: sha512-H1sU7ppM+Hdb+FJgOTaQ7SHiV7ogUgnb+VgZ55Dz3YzLqZ4bMAClcdveHYt56npM9M7eclEg1j92ZnmSOP9uhA==}
     engines: {node: '>= 20'}
 
   glob-parent@5.1.2:
@@ -7230,7 +7227,7 @@ snapshots:
 
   baseline-browser-mapping@2.11.26: {}
 
-  basic-ftp@5.3.1(patch_hash=0949e1140d75f1a08dab7675c886acd0da775fa720cfcbe5dff1d5170d714f46): {}
+  basic-ftp@6.2.6: {}
 
   big.js@5.2.2: {}
 
@@ -8280,15 +8277,15 @@ snapshots:
 
   get-uri@6.0.5:
     dependencies:
-      basic-ftp: 5.3.1(patch_hash=0949e1140d75f1a08dab7675c886acd0da775fa720cfcbe5dff1d5170d714f46)
+      basic-ftp: 6.2.6
       data-uri-to-buffer: 6.0.2
       debug: 4.4.3
     transitivePeerDependencies:
       - supports-color
 
-  get-uri@8.0.0:
+  get-uri@8.0.2:
     dependencies:
-      basic-ftp: 5.3.1(patch_hash=0949e1140d75f1a08dab7675c886acd0da775fa720cfcbe5dff1d5170d714f46)
+      basic-ftp: 6.2.6
       data-uri-to-buffer: 8.0.0
       debug: 4.4.3
     transitivePeerDependencies:
@@ -9362,7 +9359,7 @@ snapshots:
     dependencies:
       agent-base: 9.0.0
       debug: 4.4.3
-      get-uri: 8.0.0
+      get-uri: 8.0.2
       http-proxy-agent: 9.0.0
       https-proxy-agent: 9.0.0
       pac-resolver: 9.0.1(quickjs-wasi@2.2.0)

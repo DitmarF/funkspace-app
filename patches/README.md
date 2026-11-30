@@ -1,25 +1,29 @@
-# basic-ftp security backport
+# basic-ftp dependency security
 
-`basic-ftp@5.3.1.patch` backports the directory-listing parser fix from
-[upstream commit d0d9e07c56e519587bb50532ac6eadbb0cb0cfe9](https://github.com/patrickjuchli/basic-ftp/commit/d0d9e07c56e519587bb50532ac6eadbb0cb0cfe9),
-released in basic-ftp 6.2.1 for [GHSA-c475-qrg2-pj4r](https://github.com/advisories/GHSA-c475-qrg2-pj4r).
-The upstream library is MIT licensed; the dependency retains its original license.
+FunkSpace resolves `basic-ftp` through two Lighthouse CI development dependency
+paths. Both use the upstream release **6.2.6**, which includes the 6.2.4 fix for
+Dependabot alert #159. [GitHub advisory](https://github.com/advisories/GHSA-5pm8-86m8-9m6r)
+· [Upstream 6.2.6 release](https://github.com/patrickjuchli/basic-ftp/releases/tag/v6.2.6)
 
-The patch changes only the compiled Unix and DOS listing regular expressions.
-It anchors both expressions and bounds Unix owner/group word repetitions,
-preserving the existing capture-group indices and public API. Following the
-upstream fix, a Unix owner or group may have at most eight words, and unexpected
-non-numeric text before an entry no longer matches. This is an intentional parser
-compatibility boundary; the project uses basic-ftp through the two `get-uri`
-tooling paths, not the portfolio contact service.
+| Path from `@lhci/cli`                                                           | Resolution                                                                                                            |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `proxy-agent@6.5.0` → `pac-proxy-agent@7.2.0` → `get-uri@6.0.5`                 | Keep the CommonJS owner and override its FTP dependency to `6.2.6`. The client retains the methods used by `get-uri`. |
+| `lighthouse` → `puppeteer-core` → `proxy-agent@8.0.1` → `pac-proxy-agent@9.0.1` | Select `get-uri@8.0.2`, which declares a compatible `basic-ftp` 6 range, and resolve it to `6.2.6`.                   |
 
-Run `node scripts/test-basic-ftp-security.mjs` after a frozen installation. The
-script exercises both installed `get-uri` owners with a fake FTP client, checks
-ordinary Unix/DOS listings and runs the upstream-style malicious inputs in child
-processes with a deadline. It makes no network request. Run normal tooling and
-Lighthouse checks separately as appropriate for dependency changes.
+By default, version 6 keeps passive data transfers on the FTP control connection's
+host.
+[Upstream get-uri changelog](https://github.com/TooTallNate/proxy-agents/blob/get-uri%408.0.2/packages/get-uri/CHANGELOG.md)
 
-Registry audit identifies the package by its unchanged version and will continue
-to report the advisory against 5.3.1. Do not suppress or describe that report as
-cleared; record the applied patch, its hash, tests and review. Revisit the backport
-when the owning packages publish a compatible dependency update.
+After a frozen installation, run `node scripts/test-basic-ftp-security.mjs`.
+It verifies both owners' resolved versions, ordinary Unix and DOS listings,
+bounded parser behavior, and the FTP fallback with a mocked client. It makes no
+network requests. Run Lighthouse CI for changes to this dependency graph.
+
+## Retired 5.x backport
+
+The previous local patch applied the upstream Unix and DOS parser fix for
+GHSA-c475-qrg2-pj4r to `basic-ftp@5.3.1`. The released dependencies include
+that fix, so the local patch is retired. The historical source and acceptance
+record retain the original evidence.
+[Backport source](https://github.com/DitmarF/funkspace-app/blob/3ccc77f54bc61a776dba85195f3b7a40cd286530/patches/basic-ftp%405.3.1.patch)
+· [Acceptance record](../docs/tasks/fs-6.3-acceptance-findings.md)
