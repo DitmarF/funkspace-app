@@ -14,6 +14,10 @@ overrides:
   # Puppeteer 24 still downloads through vulnerable extract-zip. Keep Lighthouse
   # 12.6.1's measurement model while using the maintained browser downloader.
   "lighthouse@12.6.1>puppeteer-core": "25.13.0"
+  # Keep the older LHCI proxy stack on get-uri 6's CommonJS entry point.
+  "get-uri@6.0.5>basic-ftp": "6.2.6"
+  # Puppeteer's ESM proxy stack can use the release that supports basic-ftp 6.
+  "pac-proxy-agent@9.0.1>get-uri": "8.0.2"
   # Refresh the auto-installed optional Storybook peer within Webpack 5.
   "webpack@<5.104.1": "5.111.1"
   # Security fixes within each owning package's compatible major version.
@@ -38,7 +42,3 @@ packageExtensions:
     dependencies:
       proxy-agent: "8.0.1"
       yauzl: "3.4.0"
-
-# Upstream 6.2.1 parser fix backported to the 5.x version required by get-uri.
-patchedDependencies:
-  "basic-ftp@5.3.1": "patches/basic-ftp@5.3.1.patch"

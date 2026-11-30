@@ -5,8 +5,8 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Regression coverage for the scoped basic-ftp parser backport. The malicious
-// listings run in killable child processes: a broken patch must not hang CI.
+// Verify the released basic-ftp fix in both get-uri lines. Parser stress checks
+// run in child processes with a deadline so unexpected parser behavior cannot hang CI.
 const self = fileURLToPath(import.meta.url);
 const unixLine = "-rw-r--r-- 1 user group 12345 Feb 12 12:12 fixture.txt";
 const dosLine = "12-05-96  05:03PM       <DIR>          myDir";
@@ -30,26 +30,27 @@ const pnpm = join(root, "node_modules/.pnpm");
 const entries = readdirSync(pnpm).filter((name) => name.startsWith("get-uri@"));
 const owners = [];
 for (const entry of entries) {
-  const file = join(pnpm, entry, "node_modules/get-uri/dist/ftp.js");
+  const packageRoot = join(pnpm, entry, "node_modules/get-uri");
+  const file = join(packageRoot, "dist/ftp.js");
   if (!existsSync(file)) continue;
+  const { version } = JSON.parse(
+    readFileSync(join(packageRoot, "package.json"), "utf8"),
+  );
   const fromOwner = createRequire(pathToFileURL(file));
   const packageFile = fromOwner.resolve("basic-ftp/package.json");
   const resolved = realpathSync(dirname(packageFile));
   const manifest = JSON.parse(readFileSync(packageFile, "utf8"));
   assert.equal(
     manifest.version,
-    "5.3.1",
+    "6.2.6",
     `${entry} resolved an unexpected FTP version`,
   );
-  owners.push({ entry, file, root: resolved });
+  owners.push({ entry, version, file, root: resolved });
 }
-assert(
-  owners.some(({ entry }) => entry.startsWith("get-uri@6.")),
-  "get-uri 6 owner is missing",
-);
-assert(
-  owners.some(({ entry }) => entry.startsWith("get-uri@8.")),
-  "get-uri 8 owner is missing",
+assert.deepEqual(
+  new Set(owners.map(({ version }) => version)),
+  new Set(["6.0.5", "8.0.2"]),
+  "Expected the legacy and current get-uri owners",
 );
 const instances = [
   ...new Set(owners.map(({ root: packageRoot }) => packageRoot)),
