@@ -6,7 +6,7 @@ packages:
 
 # Next 15 pins an older PostCSS; retain its 8.x API with the reviewed security fixes.
 overrides:
-  "next@15.5.28>postcss": "8.5.26"
+  "next@15.5.29>postcss": "8.5.26"
   # LHCI has no newer release; preserve its used fileSync/dirSync and v4 APIs.
   "@lhci/cli@0.15.1>tmp": "0.2.7"
   "external-editor@3.1.0>tmp": "0.2.7"
