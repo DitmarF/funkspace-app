@@ -21,6 +21,7 @@ describe("createBasicEnemyState", () => {
       id: 7,
       kind: BASIC_ENEMY_DEFINITION.kind,
       phase: "entering",
+      entryReadyAtSeconds: 0,
       position: { x: -12, y: 320 },
       collisionRadius: BASIC_ENEMY_DEFINITION.collisionRadius,
       movementSpeedUnitsPerSecond:
@@ -86,6 +87,37 @@ describe("enemy phase eligibility", () => {
     expect(
       getEnemyPhaseAfterBoundsIntersection(enemy, VISIBLE_ARENA_BOUNDS),
     ).toBe("active");
+  });
+
+  it("keeps a revealed entrant harmless until the inclusive warning deadline", () => {
+    const enemy = createBasicEnemyState(1, { x: -12, y: 320 }, 1.75);
+    enemy.phase = getEnemyPhaseAfterBoundsIntersection(
+      enemy,
+      VISIBLE_ARENA_BOUNDS,
+      1.74,
+    );
+
+    expect(enemy.phase).toBe("entering");
+    expect(isEnemyTargetable(enemy)).toBe(false);
+    expect(canEnemyDealContactDamage(enemy)).toBe(false);
+
+    enemy.phase = getEnemyPhaseAfterBoundsIntersection(
+      enemy,
+      VISIBLE_ARENA_BOUNDS,
+      1.75,
+    );
+
+    expect(enemy.phase).toBe("active");
+    expect(isEnemyTargetable(enemy)).toBe(true);
+    expect(canEnemyDealContactDamage(enemy)).toBe(true);
+  });
+
+  it("keeps a fully invisible entrant entering after the warning deadline", () => {
+    const enemy = createBasicEnemyState(1, { x: -13, y: 320 }, 1.75);
+
+    expect(
+      getEnemyPhaseAfterBoundsIntersection(enemy, VISIBLE_ARENA_BOUNDS, 2),
+    ).toBe("entering");
   });
 
   it("does not return an active enemy to entering when outside", () => {
@@ -166,6 +198,8 @@ describe("enemy cleanup eligibility", () => {
     { ...createBasicEnemyState(0, { x: 0, y: 0 }) },
     createBasicEnemyState(1, { x: Number.NaN, y: 0 }),
     createBasicEnemyState(1, { x: 0, y: Number.POSITIVE_INFINITY }),
+    createBasicEnemyState(1, { x: 0, y: 0 }, Number.NaN),
+    createBasicEnemyState(1, { x: 0, y: 0 }, -1),
     {
       ...createBasicEnemyState(1, { x: 0, y: 0 }),
       collisionRadius: -1,

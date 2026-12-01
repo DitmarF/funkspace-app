@@ -49,7 +49,7 @@ export const ARENA = Object.freeze({
   height: 640,
 } as const);
 
-/** Fixed region for legacy spawning, activation, cleanup, and charger actions. */
+/** Fixed region for the legacy charger entry, activation, movement, and cleanup. */
 export const LEGACY_ENCOUNTER_BOUNDS = createBounds(
   0,
   0,

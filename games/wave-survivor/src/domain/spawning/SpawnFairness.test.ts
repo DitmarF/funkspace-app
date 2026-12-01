@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RandomSource } from "../RandomSource.js";
-import { VISIBLE_ARENA_BOUNDS } from "../arena/index.js";
+import { createBounds, VISIBLE_ARENA_BOUNDS } from "../arena/index.js";
+import { PROTOTYPE_WORLD } from "../arena/WorldDefinition.js";
+import {
+  calculateLogicalViewSize,
+  createCenteredView,
+} from "../arena/WorldView.js";
 import { BASIC_ENEMY_DEFINITION } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
 import {
@@ -10,6 +15,7 @@ import {
 } from "./SpawnGeometry.js";
 import {
   calculateEnemyContactTimeSeconds,
+  MAX_SPAWN_ATTEMPTS,
   MINIMUM_CONTACT_TIME_SECONDS,
   tryCreateFairEnemySpawnCandidate,
 } from "./SpawnFairness.js";
@@ -28,6 +34,12 @@ const BOTTOM_CENTER_DISTANCE =
   SPAWN_BOUNDS.width + SPAWN_BOUNDS.height + SPAWN_BOUNDS.width / 2;
 const LEFT_CENTER_DISTANCE =
   2 * SPAWN_BOUNDS.width + SPAWN_BOUNDS.height + SPAWN_BOUNDS.height / 2;
+const EDGE_CENTER_DISTANCES = {
+  top: TOP_CENTER_DISTANCE,
+  right: RIGHT_CENTER_DISTANCE,
+  bottom: BOTTOM_CENTER_DISTANCE,
+  left: LEFT_CENTER_DISTANCE,
+};
 
 function createSequenceRandomSource(distances: readonly number[]) {
   let index = 0;
@@ -61,10 +73,12 @@ function tryCandidate(
   playerPosition: Readonly<LogicalPosition>,
   distances: readonly number[],
   maxSpawnAttempts = distances.length,
+  awarenessBounds = VISIBLE_ARENA_BOUNDS,
 ) {
   const random = createSequenceRandomSource(distances);
   const candidate = tryCreateFairEnemySpawnCandidate(
-    VISIBLE_ARENA_BOUNDS,
+    awarenessBounds,
+    PROTOTYPE_WORLD.bounds,
     BASIC_ENEMY_DEFINITION,
     ENTRY_LEAD_SECONDS,
     playerPosition,
@@ -147,6 +161,11 @@ describe("calculateEnemyContactTimeSeconds", () => {
 });
 
 describe("tryCreateFairEnemySpawnCandidate", () => {
+  const portraitSize = calculateLogicalViewSize(
+    PROTOTYPE_WORLD.view,
+    PROTOTYPE_WORLD.view.minAspect,
+  );
+
   it("rejects a candidate below the minimum contact time", () => {
     const { candidate, nextFloat } = tryCandidate({ x: 180, y: 12 }, [
       TOP_CENTER_DISTANCE,
@@ -207,12 +226,100 @@ describe("tryCreateFairEnemySpawnCandidate", () => {
     },
   );
 
+  it.each([
+    ["top", { x: 180, y: -388 }, "top", "bottom"],
+    ["right", { x: 888, y: 320 }, "right", "left"],
+    ["bottom", { x: 180, y: 1028 }, "bottom", "top"],
+    ["left", { x: -528, y: 320 }, "left", "right"],
+    ["top left", { x: -528, y: -388 }, "top", "right"],
+    ["top right", { x: 888, y: -388 }, "top", "left"],
+    ["bottom right", { x: 888, y: 1028 }, "bottom", "left"],
+    ["bottom left", { x: -528, y: 1028 }, "bottom", "right"],
+  ] as const)(
+    "rejects the outside sample and uses a legal approach at the %s limit",
+    (_limit, playerPosition, outsideEdge, insideEdge) => {
+      const { candidate, nextFloat } = tryCandidate(
+        playerPosition,
+        [EDGE_CENTER_DISTANCES[outsideEdge], EDGE_CENTER_DISTANCES[insideEdge]],
+        2,
+        createCenteredView(playerPosition, portraitSize),
+      );
+      expect(nextFloat).toHaveBeenCalledTimes(2);
+      expect(candidate?.edge).toBe(insideEdge);
+      expect(candidate!.position.x).toBeGreaterThanOrEqual(-528);
+      expect(candidate!.position.x).toBeLessThanOrEqual(888);
+      expect(candidate!.position.y).toBeGreaterThanOrEqual(-388);
+      expect(candidate!.position.y).toBeLessThanOrEqual(1028);
+      expect(
+        calculateEnemyContactTimeSeconds(
+          candidate!.position,
+          playerPosition,
+          BASIC_ENEMY_DEFINITION.collisionRadius,
+          PROTOTYPE_WORLD.playerCollisionRadius,
+          BASIC_ENEMY_DEFINITION.movementSpeedUnitsPerSecond,
+        ),
+      ).toBeGreaterThanOrEqual(MINIMUM_CONTACT_TIME_SECONDS);
+    },
+  );
+
+  it("uses the full sampling budget if the corner draws all land outside the world", () => {
+    const playerPosition = { x: -528, y: -388 };
+    const { candidate, nextFloat } = tryCandidate(
+      playerPosition,
+      [TOP_CENTER_DISTANCE],
+      MAX_SPAWN_ATTEMPTS,
+      createCenteredView(playerPosition, portraitSize),
+    );
+
+    expect(candidate).toBeNull();
+    expect(nextFloat).toHaveBeenCalledTimes(12);
+  });
+
+  it.each([
+    [642, { x: 888, y: 320 }],
+    [643, null],
+  ] as const)(
+    "requires full circle clearance at the world wall from player x=%s",
+    (x, expected) => {
+      const playerPosition = { x, y: 320 };
+      const { candidate } = tryCandidate(
+        playerPosition,
+        [RIGHT_CENTER_DISTANCE],
+        1,
+        createCenteredView(playerPosition, portraitSize),
+      );
+
+      expect(candidate?.position ?? null).toEqual(expected);
+    },
+  );
+
+  it("rejects a corner target outside contact reach from the legal inset", () => {
+    // The bottom-right sample at (86, 86) otherwise meets clearance and lead.
+    const random = createSequenceRandomSource([340]);
+    const playerPosition = { x: 1, y: 1 };
+    const candidate = tryCreateFairEnemySpawnCandidate(
+      createBounds(-18, -18, 38, 38),
+      createBounds(0, 0, 100, 100),
+      BASIC_ENEMY_DEFINITION,
+      ENTRY_LEAD_SECONDS,
+      playerPosition,
+      1,
+      MINIMUM_CONTACT_TIME_SECONDS,
+      MAX_SPAWN_ATTEMPTS,
+      random.source,
+    );
+
+    expect(candidate).toBeNull();
+    expect(random.nextFloat).not.toHaveBeenCalled();
+  });
+
   it("rejects invalid fairness configuration before sampling", () => {
     const random = createSequenceRandomSource([TOP_CENTER_DISTANCE]);
 
     expect(() =>
       tryCreateFairEnemySpawnCandidate(
         VISIBLE_ARENA_BOUNDS,
+        PROTOTYPE_WORLD.bounds,
         BASIC_ENEMY_DEFINITION,
         ENTRY_LEAD_SECONDS,
         { x: 180, y: 320 },
@@ -225,6 +332,7 @@ describe("tryCreateFairEnemySpawnCandidate", () => {
     expect(() =>
       tryCreateFairEnemySpawnCandidate(
         VISIBLE_ARENA_BOUNDS,
+        PROTOTYPE_WORLD.bounds,
         BASIC_ENEMY_DEFINITION,
         ENTRY_LEAD_SECONDS,
         { x: 180, y: 320 },

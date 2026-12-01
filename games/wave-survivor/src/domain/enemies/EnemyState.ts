@@ -31,6 +31,8 @@ export type BossActionState =
 
 export interface BasicEnemyState extends EnemyBodyState {
   readonly kind: "basic";
+  /** Earliest activation time on the attempt clock. */
+  readonly entryReadyAtSeconds: number;
 }
 
 export interface ChargerBossState extends EnemyBodyState {
@@ -59,11 +61,13 @@ function isBossActionValid(action: BossActionState | null): boolean {
 export function createBasicEnemyState(
   id: number,
   position: Readonly<LogicalPosition>,
+  entryReadyAtSeconds = 0,
 ): BasicEnemyState {
   return {
     id,
     kind: BASIC_ENEMY_DEFINITION.kind,
     phase: "entering",
+    entryReadyAtSeconds,
     position: { ...position },
     collisionRadius: BASIC_ENEMY_DEFINITION.collisionRadius,
     movementSpeedUnitsPerSecond:
@@ -98,7 +102,9 @@ export function canEnemyDealContactDamage(
  */
 export function isEnemyStateValid(enemy: Readonly<EnemyState>): boolean {
   return (
-    (enemy.kind === "basic" ||
+    ((enemy.kind === "basic" &&
+      Number.isFinite(enemy.entryReadyAtSeconds) &&
+      enemy.entryReadyAtSeconds >= 0) ||
       (enemy.kind === "charger" &&
         isBossActionValid(enemy.action) &&
         (enemy.entryStartedAtSeconds === null ||
@@ -144,12 +150,20 @@ export function shouldRetainEnemyWithinBounds(
   );
 }
 
-/** Activate an entering enemy once its collision circle reaches the bounds. */
+/** Activate a warned entrant when its collision circle reaches the bounds. */
 export function getEnemyPhaseAfterBoundsIntersection(
   enemy: Readonly<EnemyState>,
   bounds: Bounds,
+  simulationTimeSeconds = 0,
 ): EnemyPhase {
   if (enemy.phase !== "entering") return enemy.phase;
+  if (
+    enemy.kind === "basic" &&
+    (!Number.isFinite(simulationTimeSeconds) ||
+      !(simulationTimeSeconds >= enemy.entryReadyAtSeconds))
+  ) {
+    return "entering";
+  }
 
   return doesCircleIntersectBounds(
     enemy.position,

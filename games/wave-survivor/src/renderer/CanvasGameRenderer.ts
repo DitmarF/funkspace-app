@@ -7,7 +7,7 @@ import type {
   JoystickRenderSnapshot,
   ProjectileRenderSnapshot,
 } from "../domain/GamePresentationPort.js";
-import { LEGACY_ENCOUNTER_BOUNDS, type Bounds } from "../domain/arena/Arena.js";
+import type { Bounds } from "../domain/arena/Arena.js";
 import {
   PROTOTYPE_WORLD,
   type WorldDefinition,
@@ -17,7 +17,6 @@ import {
   worldToView,
   type LogicalViewSize,
 } from "../domain/arena/WorldView.js";
-import { doesCircleIntersectBounds } from "../domain/geometry/index.js";
 import { calculateAspectFit, type FittedScreenLayout } from "./AspectFit.js";
 import { calculateBackingResolution } from "./BackingResolution.js";
 import {
@@ -71,6 +70,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
   private context: CanvasRenderingContext2D | null;
   private destroyed = false;
   private layout: FittedScreenLayout | null = null;
+  private lastValidLogicalViewSize: LogicalViewSize | null = null;
   private latestSnapshot: GameRenderSnapshot | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private theme: GameTheme | null;
@@ -95,6 +95,10 @@ export class CanvasGameRenderer implements GamePresentationPort {
 
   get currentTheme(): GameTheme | null {
     return this.theme;
+  }
+
+  readLogicalViewSize(): LogicalViewSize | null {
+    return this.lastValidLogicalViewSize;
   }
 
   render(snapshot: GameRenderSnapshot): void {
@@ -134,6 +138,8 @@ export class CanvasGameRenderer implements GamePresentationPort {
         ? layout
         : null;
     const fit = this.layout?.fit;
+    const size = this.layout?.logicalSize;
+    if (size) this.lastValidLogicalViewSize = size;
 
     this.canvas.style.display = "block";
     this.canvas.style.position = "absolute";
@@ -151,14 +157,13 @@ export class CanvasGameRenderer implements GamePresentationPort {
       this.canvas.height = resolution.backingHeight;
     }
     this.screenControls?.setScreenLayout(this.layout);
-    if (!this.layout) return;
+    if (!size) return;
     if (this.latestSnapshot && this.screenControls) {
       this.latestSnapshot = {
         ...this.latestSnapshot,
         joystick: this.screenControls.readPresentationSnapshot(),
       };
     }
-    const size = this.layout.logicalSize;
     this.context.setTransform(
       this.canvas.width / size.width,
       0,
@@ -311,17 +316,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
     if (!this.context || !this.theme) return;
 
     for (const enemy of snapshot.enemies) {
-      if (enemy.entryWarning === "boss") continue;
-      if (
-        enemy.phase !== "entering" ||
-        doesCircleIntersectBounds(
-          { x: enemy.x, y: enemy.y },
-          enemy.collisionRadius,
-          LEGACY_ENCOUNTER_BOUNDS,
-        )
-      ) {
-        continue;
-      }
+      if (enemy.phase !== "entering" || enemy.entryWarning === "boss") continue;
 
       const warning = calculateEntryWarningGeometry(
         { x: enemy.x, y: enemy.y },
@@ -332,8 +327,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
         this.context.fillStyle = this.theme.colors.effect;
         this.drawEntryWarning(warning, view);
       } else {
-        // A wider or panned view can reveal an entrant before legacy activation.
-        // Keep its warning visible as a hollow marker until the body becomes active.
+        // A wider or panned view can reveal a still-harmless entrant.
         const anchor = worldToView(enemy, view);
         this.context.strokeStyle = this.theme.colors.effect;
         this.context.lineWidth = ENEMY_LINE_WIDTH;
@@ -768,6 +762,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
     this.resizeObserver = null;
     this.screenControls?.setScreenLayout(null);
     this.layout = null;
+    this.lastValidLogicalViewSize = null;
     this.context = null;
     this.canvas = null;
     this.latestSnapshot = null;

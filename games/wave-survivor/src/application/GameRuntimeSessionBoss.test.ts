@@ -320,10 +320,11 @@ describe("active charger session fixtures", () => {
         expect(boss.position.y).toBeGreaterThanOrEqual(24);
         expect(boss.position.y).toBeLessThanOrEqual(616);
       }
+      // Automatic attacks now wait for the charger to intersect the current view.
       const expected = {
-        "rapid-fire": { seconds: 30.82, health: 3 },
-        "swift-movement": { seconds: 43.13, health: 3 },
-        vitality: { seconds: 46, health: 7 },
+        "rapid-fire": { seconds: 35.5, health: 3 },
+        "swift-movement": { seconds: 50.2, health: 3 },
+        vitality: { seconds: 49.35, health: 7 },
       }[upgrade];
       expect(state.simulationTimeSeconds).toBeCloseTo(expected.seconds, 2);
       expect(state.player.currentHealth).toBe(expected.health);

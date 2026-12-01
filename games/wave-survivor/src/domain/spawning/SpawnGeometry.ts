@@ -6,7 +6,7 @@ import {
   type PerimeterSample,
 } from "./PerimeterSampling.js";
 
-/** Provisional offscreen travel time before an enemy reaches the arena. */
+/** Provisional offscreen travel time from the awareness perimeter. */
 export const ENTRY_LEAD_SECONDS = 0.75;
 
 /** Additional logical clearance beyond the complete enemy spawn perimeter. */
@@ -22,7 +22,7 @@ function assertFiniteNonNegative(value: number, name: string): void {
  * Calculate logical spawn distance from collision size and entry travel.
  *
  * At zero speed the offset equals the radius, so a perimeter-sampled circle is
- * tangent to the visible boundary and does not overlap its interior.
+ * tangent to the awareness boundary and does not overlap its interior.
  */
 export function calculateEnemySpawnOffset(
   enemyCollisionRadius: number,
@@ -124,19 +124,29 @@ export function createEnemyDespawnBounds(
   return expandBoundsByOffset(visibleBounds, despawnOffset);
 }
 
-/** Create one pure offscreen candidate without mutating runtime state. */
-export function createEnemySpawnCandidate(
-  visibleBounds: Bounds,
+/** Derive the perimeter that provides body clearance and the requested lead. */
+export function createEnemySpawnBounds(
+  awarenessBounds: Bounds,
   enemyDefinition: EnemyDefinition,
   entryLeadSeconds: number,
-  randomSource: RandomSource,
-): PerimeterSample {
+): Readonly<Bounds> {
   const offset = calculateEnemySpawnOffset(
     enemyDefinition.collisionRadius,
     enemyDefinition.movementSpeedUnitsPerSecond,
     entryLeadSeconds,
   );
-  const spawnBounds = expandBoundsByOffset(visibleBounds, offset);
+  return expandBoundsByOffset(awarenessBounds, offset);
+}
 
-  return samplePerimeterPoint(spawnBounds, randomSource);
+/** Create one pure offscreen candidate without mutating runtime state. */
+export function createEnemySpawnCandidate(
+  awarenessBounds: Bounds,
+  enemyDefinition: EnemyDefinition,
+  entryLeadSeconds: number,
+  randomSource: RandomSource,
+): PerimeterSample {
+  return samplePerimeterPoint(
+    createEnemySpawnBounds(awarenessBounds, enemyDefinition, entryLeadSeconds),
+    randomSource,
+  );
 }

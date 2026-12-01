@@ -43,11 +43,12 @@ function fixture(
     peak: number;
     capacityWait: number;
   }> = [];
+  // Give the moving fixtures dodge room around foes entering the centered view.
   const route = [
-    { x: 60, y: 480 },
-    { x: 60, y: 160 },
-    { x: 300, y: 160 },
-    { x: 300, y: 480 },
+    { x: 40, y: 480 },
+    { x: 40, y: 160 },
+    { x: 320, y: 160 },
+    { x: 320, y: 480 },
   ];
   let waypoint = 0;
   let encounterStarted = 0;

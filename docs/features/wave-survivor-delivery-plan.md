@@ -2,7 +2,7 @@
 
 ## Project status and authority
 
-- **Status:** Dimi accepted the concept as the basis for this detailed outline on 2026-11-04. See the [WS-R0 execution record](../tasks/ws-r0-baseline-and-contracts.md) for task status. Gameplay implementation has not started.
+- **Status:** Dimi accepted the concept as the basis for this detailed outline on 2026-11-04. WS-R1 implementation is underway. See the [WS-R0 execution record](../tasks/ws-r0-baseline-and-contracts.md) and the WS-R1 task records for evidence.
 - **Owner:** Dimi owns product direction, supplied music/art decisions and play acceptance. The implementation owner maintains code, tests and execution records.
 - **Target release:** First complete public campaign; not calendar-scheduled.
 - **Baseline:** Inspected repository revision 3ccc77f54bc61a776dba85195f3b7a40cd286530. Recheck the selected implementation revision in WS-R0.
@@ -110,6 +110,8 @@ Within the backlog, a task depends on the prior rows of its epic unless an expli
 **Reuse:** existing geometry, movement, spawn sampling, warning rules, renderer and resize lifecycle.
 
 **Protected:** world-space damage/range semantics, fixed simulation timing and screen-space input targets.
+
+The [R1.3 task record](../tasks/ws-r1.3-spawning-awareness-lifetime.md) records normal entry, awareness, projectile lifetime and the charger handoff.
 
 ## WS-R2 Implement weapons, Dash and combined controls
 

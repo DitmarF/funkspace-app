@@ -1,4 +1,5 @@
 import type { GameTheme } from "../GameTheme.js";
+import type { LogicalViewSize } from "./arena/WorldView.js";
 import type { EnemyPhase } from "./enemies/EnemyState.js";
 import type { BossActionTelegraph } from "./enemies/ChargerBoss.js";
 import type { RuntimePhase } from "./state/RuntimeState.js";
@@ -53,6 +54,8 @@ export interface GameRenderSnapshot {
 
 /** Application-facing boundary for the active game renderer. */
 export interface GamePresentationPort {
+  /** Last usable view in logical units, independent of CSS and device pixels. */
+  readLogicalViewSize?(): LogicalViewSize | null;
   render(snapshot: GameRenderSnapshot): void;
   setTheme(theme: GameTheme): void;
   destroy(): void;

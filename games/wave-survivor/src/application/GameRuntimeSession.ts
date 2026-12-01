@@ -11,7 +11,16 @@ import type {
 } from "../domain/GamePresentationPort.js";
 import type { MovementInputPort } from "../domain/MovementInputPort.js";
 import type { RandomSource } from "../domain/RandomSource.js";
-import { LEGACY_ENCOUNTER_BOUNDS } from "../domain/arena/Arena.js";
+import {
+  clampCircleCenterToBounds,
+  LEGACY_ENCOUNTER_BOUNDS,
+  type Bounds,
+} from "../domain/arena/Arena.js";
+import {
+  calculateLogicalViewSize,
+  createCenteredView,
+  type LogicalViewSize,
+} from "../domain/arena/WorldView.js";
 import {
   advanceChargerBoss,
   getBossActionTelegraph,
@@ -54,7 +63,6 @@ import {
   DESPAWN_EXTRA_MARGIN,
   MAX_SPAWN_ATTEMPTS,
   MINIMUM_CONTACT_TIME_SECONDS,
-  createEnemyDespawnBounds,
   expandBoundsByOffset,
   tryCreateFairEnemySpawnCandidate,
 } from "../domain/spawning/index.js";
@@ -86,16 +94,9 @@ import {
   type WaveScheduleProgress,
 } from "../domain/waves/index.js";
 
-const ENEMY_DESPAWN_BOUNDS = createEnemyDespawnBounds(
-  LEGACY_ENCOUNTER_BOUNDS,
-  BASIC_ENEMY_DEFINITION,
-  ENTRY_LEAD_SECONDS,
-  DESPAWN_EXTRA_MARGIN,
-);
-const PROJECTILE_DESPAWN_BOUNDS = expandBoundsByOffset(
-  LEGACY_ENCOUNTER_BOUNDS,
-  BASIC_ATTACK_DEFINITION.projectileDespawnMargin,
-);
+const BASIC_ATTACK_REACH =
+  BASIC_ATTACK_DEFINITION.projectileSpeedUnitsPerSecond *
+  BASIC_ATTACK_DEFINITION.projectileLifetimeSeconds;
 const UPGRADE_OPTION_COUNT = 3;
 const NO_PENDING_UPGRADE_OPTIONS: readonly UpgradeId[] = Object.freeze([]);
 
@@ -104,6 +105,9 @@ export class GameRuntimeSession {
   private destroyed = false;
   private completionPublished = false;
   private lastStatusSnapshot: GameStatusSnapshot | null = null;
+  private readonly referenceViewSize: LogicalViewSize;
+  private readonly enemyDespawnBounds: Bounds;
+  private readonly projectileDespawnBounds: Bounds;
 
   constructor(
     private state: RuntimeState,
@@ -119,6 +123,19 @@ export class GameRuntimeSession {
       | null = null,
     private onEvent: ((event: GameEvent) => void) | null = null,
   ) {
+    const world = state.world;
+    this.referenceViewSize = calculateLogicalViewSize(
+      world.view,
+      world.view.minAspect,
+    );
+    this.enemyDespawnBounds = expandBoundsByOffset(
+      world.bounds,
+      DESPAWN_EXTRA_MARGIN,
+    );
+    this.projectileDespawnBounds = expandBoundsByOffset(
+      world.bounds,
+      BASIC_ATTACK_DEFINITION.projectileDespawnMargin,
+    );
     this.emitStatusIfChanged();
   }
 
@@ -290,6 +307,10 @@ export class GameRuntimeSession {
         this.state.upgrades,
       ),
     );
+    const awareness = createCenteredView(
+      this.state.player.position,
+      this.presentation?.readLogicalViewSize?.() ?? this.referenceViewSize,
+    );
     let finalBossDefeated = this.transitionDefeatedEnemies(
       nextSimulationTimeSeconds,
     );
@@ -299,15 +320,15 @@ export class GameRuntimeSession {
         this.state.waveSchedule.maxActiveEnemies
     ) {
       advanceWaveSchedule(this.state.waveSchedule, deltaSeconds);
-      this.spawnScheduledEnemyIfDue();
+      this.spawnScheduledEnemyIfDue(awareness, nextSimulationTimeSeconds);
     }
     const sweptBossContactIds = this.moveEnemiesTowardPlayer(
       deltaSeconds,
       playerFrom,
     );
-    this.activateEnemiesIntersectingLegacyEncounter();
+    this.activateEnteringEnemies(awareness, nextSimulationTimeSeconds);
     this.removeInvalidEscapedOrExpiredEnemies(nextSimulationTimeSeconds);
-    this.emitBasicProjectileIfReady(nextSimulationTimeSeconds);
+    this.emitBasicProjectileIfReady(awareness, nextSimulationTimeSeconds);
     finalBossDefeated =
       this.updateProjectiles(deltaSeconds, nextSimulationTimeSeconds) ||
       finalBossDefeated;
@@ -424,13 +445,17 @@ export class GameRuntimeSession {
     this.presentation = null;
   }
 
-  private spawnScheduledEnemyIfDue(): void {
+  private spawnScheduledEnemyIfDue(
+    awareness: Bounds,
+    simulationTimeSeconds: number,
+  ): void {
     if (this.state.waveSchedule === null) return;
     const request = getDueScheduledSpawnRequest(this.state.waveSchedule);
     if (!request || !this.isSupportedSpawnRequest(request)) return;
 
     const candidate = tryCreateFairEnemySpawnCandidate(
-      LEGACY_ENCOUNTER_BOUNDS,
+      awareness,
+      this.state.world.bounds,
       BASIC_ENEMY_DEFINITION,
       ENTRY_LEAD_SECONDS,
       this.state.player.position,
@@ -442,7 +467,11 @@ export class GameRuntimeSession {
     if (!candidate) return;
 
     this.state.enemies.push(
-      createBasicEnemyState(this.state.nextEnemyId, candidate.position),
+      createBasicEnemyState(
+        this.state.nextEnemyId,
+        candidate.position,
+        simulationTimeSeconds + ENTRY_LEAD_SECONDS,
+      ),
     );
     this.state.nextEnemyId += 1;
     consumeNextScheduledSpawnRequest(this.state.waveSchedule);
@@ -497,22 +526,32 @@ export class GameRuntimeSession {
       }
       enemy.position = calculateNextEnemyPosition(
         enemy,
-        this.state.player.position,
+        enemy.kind === "basic"
+          ? clampCircleCenterToBounds(
+              this.state.player.position,
+              enemy.collisionRadius,
+              this.state.world.bounds,
+            )
+          : this.state.player.position,
         deltaSeconds,
       );
     }
     return sweptBossContactIds;
   }
 
-  private activateEnemiesIntersectingLegacyEncounter(): void {
+  private activateEnteringEnemies(
+    awareness: Bounds,
+    simulationTimeSeconds: number,
+  ): void {
     for (const enemy of this.state.enemies) {
-      if (!isEnemyStateValid(enemy)) continue;
+      if (enemy.phase !== "entering" || !isEnemyStateValid(enemy)) continue;
       if (enemy.kind === "charger" && enemy.entryStartedAtSeconds !== null)
         continue;
 
       enemy.phase = getEnemyPhaseAfterBoundsIntersection(
         enemy,
-        LEGACY_ENCOUNTER_BOUNDS,
+        enemy.kind === "basic" ? awareness : LEGACY_ENCOUNTER_BOUNDS,
+        simulationTimeSeconds,
       );
     }
   }
@@ -541,12 +580,17 @@ export class GameRuntimeSession {
       (enemy) =>
         shouldRetainEnemyWithinBounds(
           enemy,
-          enemy.kind === "charger" ? BOSS_DESPAWN_BOUNDS : ENEMY_DESPAWN_BOUNDS,
+          enemy.kind === "charger"
+            ? BOSS_DESPAWN_BOUNDS
+            : this.enemyDespawnBounds,
         ) && !hasEnemyDyingExpired(enemy, simulationTimeSeconds),
     );
   }
 
-  private emitBasicProjectileIfReady(simulationTimeSeconds: number): void {
+  private emitBasicProjectileIfReady(
+    awareness: Bounds,
+    simulationTimeSeconds: number,
+  ): void {
     if (
       !Number.isFinite(this.state.nextAttackAtSeconds) ||
       this.state.nextAttackAtSeconds < 0 ||
@@ -558,6 +602,8 @@ export class GameRuntimeSession {
     const target = findNearestTargetableEnemy(
       this.state.player.position,
       this.state.enemies,
+      awareness,
+      BASIC_ATTACK_REACH,
     );
     if (!target) return;
 
@@ -601,7 +647,7 @@ export class GameRuntimeSession {
         hasProjectileExpired(projectile, simulationTimeSeconds) ||
         !shouldRetainProjectileWithinBounds(
           projectile,
-          PROJECTILE_DESPAWN_BOUNDS,
+          this.projectileDespawnBounds,
         )
       ) {
         continue;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MovementInputPort } from "../domain/MovementInputPort.js";
 import type { RandomSource } from "../domain/RandomSource.js";
 import type {
@@ -14,6 +14,7 @@ import {
   calculateLogicalViewSize,
   createCenteredView,
   worldToView,
+  type LogicalViewSize,
 } from "../domain/arena/WorldView.js";
 import {
   BASIC_ATTACK_DEFINITION,
@@ -25,7 +26,10 @@ import {
   PROVISIONAL_ENEMY_DYING_DURATION_SECONDS,
   type EnemyPhase,
 } from "../domain/enemies/index.js";
-import type { LogicalPosition } from "../domain/geometry/index.js";
+import {
+  doesCircleIntersectBounds,
+  type LogicalPosition,
+} from "../domain/geometry/index.js";
 import {
   createMovementIntent,
   ZERO_MOVEMENT_INTENT,
@@ -34,7 +38,6 @@ import {
 import { createBasicProjectileState } from "../domain/projectiles/index.js";
 import {
   calculateEnemySpawnOffset,
-  createEnemyDespawnBounds,
   DESPAWN_EXTRA_MARGIN,
   ENTRY_LEAD_SECONDS,
   expandBoundsByOffset,
@@ -67,14 +70,12 @@ const SPAWN_BOUNDS = expandBoundsByOffset(
 const TOP_CENTER_DISTANCE = SPAWN_BOUNDS.width / 2;
 const BOTTOM_CENTER_DISTANCE =
   SPAWN_BOUNDS.width + SPAWN_BOUNDS.height + SPAWN_BOUNDS.width / 2;
-const DESPAWN_BOUNDS = createEnemyDespawnBounds(
-  VISIBLE_ARENA_BOUNDS,
-  BASIC_ENEMY_DEFINITION,
-  ENTRY_LEAD_SECONDS,
+const DESPAWN_BOUNDS = expandBoundsByOffset(
+  PROTOTYPE_WORLD.bounds,
   DESPAWN_EXTRA_MARGIN,
 );
 const PROJECTILE_DESPAWN_BOUNDS = expandBoundsByOffset(
-  VISIBLE_ARENA_BOUNDS,
+  PROTOTYPE_WORLD.bounds,
   BASIC_ATTACK_DEFINITION.projectileDespawnMargin,
 );
 const FIRST_WAVE_GROUP = PROVISIONAL_EPIC_5_WAVES[0]!.groups[0]!;
@@ -504,11 +505,11 @@ describe("GameRuntimeSession complete restart reset", () => {
         currentHealth: 3,
         invulnerableUntilSeconds: 0,
       },
-      nextEnemyId: 3,
+      nextEnemyId: 4,
       nextProjectileId: 2,
-      killCount: 0,
+      killCount: 1,
     });
-    expect(completedRuns[0]?.enemies.map((enemy) => enemy.id)).toEqual([1, 2]);
+    expect(completedRuns[0]?.enemies.map((enemy) => enemy.id)).toEqual([2, 3]);
     expect(completedRuns[0]?.projectiles).toEqual([]);
   });
 });
@@ -516,21 +517,21 @@ describe("GameRuntimeSession complete restart reset", () => {
 describe("GameRuntimeSession enemy spawning and pursuit", () => {
   it("moves the player before validating a due candidate", () => {
     const state = createInitialRuntimeState();
-    state.player.position = { x: 180, y: 100 };
+    state.player.position = { x: 180, y: 30 };
     const randomSource = new SequenceRandomSource([TOP_CENTER_DISTANCE]);
     const { input, session } = createSession(state, randomSource);
     input.movementIntent = createMovementIntent(0, -1);
 
     session.fixedUpdate(FIRST_WAVE_FIRST_SPAWN_SECONDS);
 
-    expect(state.player.position).toEqual({ x: 180, y: 40 });
+    expect(state.player.position).toEqual({ x: 180, y: -30 });
     expect(state.enemies).toEqual([]);
     expect(randomSource.calls).toHaveLength(MAX_SPAWN_ATTEMPTS);
   });
 
   it("leaves a request pending after failed bounded attempts", () => {
     const state = createInitialRuntimeState();
-    state.player.position = { x: 180, y: 12 };
+    state.player.position = { x: 180, y: -30 };
     const randomSource = new SequenceRandomSource([
       ...Array.from({ length: MAX_SPAWN_ATTEMPTS }, () => TOP_CENTER_DISTANCE),
       BOTTOM_CENTER_DISTANCE,
@@ -634,37 +635,135 @@ describe("GameRuntimeSession enemy spawning and pursuit", () => {
     expect(randomSource.calls).toHaveLength(2);
   });
 
-  it("combines cap backpressure with a pending failed fair spawn", () => {
-    const state = createInitialRuntimeState();
-    configureTestWave(state, 1);
-    state.player.position = { x: 180, y: 12 };
-    state.nextAttackAtSeconds = 100;
-    addEnemy(state, 1, { x: -66, y: 100 }, "entering");
-    const randomSource = new SequenceRandomSource([
-      ...Array.from({ length: MAX_SPAWN_ATTEMPTS }, () => TOP_CENTER_DISTANCE),
-      BOTTOM_CENTER_DISTANCE,
-    ]);
-    const { session } = createSession(state, randomSource);
+  it("replays an impossible corner spawn, cap delay and later single acceptance", () => {
+    function runCornerTrace() {
+      const world = createWorldDefinition({
+        ...PROTOTYPE_WORLD,
+        bounds: createBounds(-540, -400, 240, 360),
+        playerStart: { x: -528, y: -388 },
+      });
+      const state = createInitialRuntimeState(world);
+      configureTestWave(state, 1, 0.5, 2, 0.1);
+      state.nextAttackAtSeconds = 100;
+      addEnemy(state, 1, { x: -350, y: -200 }, "active");
+      const wave = state.waveSchedule!;
+      const portrait = calculateLogicalViewSize(world.view, 9 / 16);
+      const landscape = calculateLogicalViewSize(world.view, 16 / 9);
+      let size = portrait;
+      const readLogicalViewSize = vi.fn(() => size);
+      const input = new ControlledMovementInput();
+      const randomSource = new SeededRandomSource(42);
+      const sample = vi.spyOn(randomSource, "nextFloat");
+      const session = new GameRuntimeSession(
+        state,
+        input,
+        {
+          render: () => {},
+          setTheme: () => {},
+          destroy: () => {},
+          readLogicalViewSize,
+        },
+        randomSource,
+        new SeededRandomSource(84),
+      );
+      session.start();
+      let capBlockedTicks = 0;
+      let rejectedAttempts = 0;
+      let rejectedSamples = 0;
+      const step = (deltaSeconds: number) => {
+        const waveTime = wave.elapsedSeconds;
+        const index = wave.nextScheduledSpawnIndex;
+        const sampleCount = sample.mock.calls.length;
+        session.fixedUpdate(deltaSeconds);
+        const sampled = sample.mock.calls.length - sampleCount;
+        if (wave.elapsedSeconds === waveTime) capBlockedTicks += 1;
+        if (sampled > 0 && wave.nextScheduledSpawnIndex === index) {
+          rejectedAttempts += 1;
+          rejectedSamples += sampled;
+        }
+      };
 
-    session.fixedUpdate(0.5);
-    expect(state.waveSchedule!.elapsedSeconds).toBe(0);
-    expect(randomSource.calls).toHaveLength(0);
+      // The occupied slot freezes the wave clock on these two attempt ticks.
+      input.movementIntent = createMovementIntent(-1, -1);
+      step(0.25);
+      step(0.25);
+      expect(state.player.position).toEqual(world.playerStart);
+      expect(wave.elapsedSeconds).toBe(0);
+      expect(state.simulationTimeSeconds).toBe(0.5);
+      expect(sample).not.toHaveBeenCalled();
 
-    state.enemies = [];
-    session.fixedUpdate(0.5);
-    expect(state.waveSchedule!.elapsedSeconds).toBe(0.5);
-    expect(state.waveSchedule!.nextScheduledSpawnIndex).toBe(0);
-    expect(randomSource.calls).toHaveLength(MAX_SPAWN_ATTEMPTS);
+      state.enemies = [];
+      input.movementIntent = ZERO_MOVEMENT_INTENT;
+      const pending = wave.requests[0]!;
+      step(0.5);
 
-    addEnemy(state, 1, { x: -66, y: 100 }, "entering");
-    session.fixedUpdate(0.1);
-    expect(state.waveSchedule!.elapsedSeconds).toBe(0.5);
-    expect(randomSource.calls).toHaveLength(MAX_SPAWN_ATTEMPTS);
+      expect(wave.elapsedSeconds).toBe(pending.scheduledAtSeconds);
+      expect(wave.nextScheduledSpawnIndex).toBe(0);
+      expect(wave.requests[wave.nextScheduledSpawnIndex]).toBe(pending);
+      expect(state.enemies).toEqual([]);
+      expect(state.nextEnemyId).toBe(2);
+      expect(sample).toHaveBeenCalledTimes(MAX_SPAWN_ATTEMPTS);
 
-    state.enemies = [];
-    session.fixedUpdate(0.1);
-    expect(state.waveSchedule!.nextScheduledSpawnIndex).toBe(1);
-    expect(randomSource.calls).toHaveLength(MAX_SPAWN_ATTEMPTS + 1);
+      size = landscape;
+      session.render();
+      expect(state.simulationTimeSeconds).toBe(1);
+      expect(wave.nextScheduledSpawnIndex).toBe(0);
+      expect(sample).toHaveBeenCalledTimes(MAX_SPAWN_ATTEMPTS);
+
+      input.movementIntent = createMovementIntent(0.5, 0);
+      step(0.125);
+      const acceptedAt = state.simulationTimeSeconds;
+      const accepted = state.enemies[0]!;
+      expect(state.enemies).toHaveLength(1);
+      expect(accepted).toMatchObject({
+        id: 2,
+        kind: "basic",
+        phase: "entering",
+        entryReadyAtSeconds: acceptedAt + ENTRY_LEAD_SECONDS,
+      });
+      expect(wave.nextScheduledSpawnIndex).toBe(1);
+      expect(state.nextEnemyId).toBe(3);
+      expect(sample).toHaveBeenCalledTimes(MAX_SPAWN_ATTEMPTS + 1);
+
+      size = portrait;
+      const revealed = createCenteredView(state.player.position, size);
+      expect(
+        doesCircleIntersectBounds(
+          accepted.position,
+          accepted.collisionRadius,
+          revealed,
+        ),
+      ).toBe(true);
+      step(0.125);
+      expect(state.enemies[0]).toBe(accepted);
+      expect(accepted.phase).toBe("entering");
+      expect(state.nextEnemyId).toBe(3);
+      expect(wave.elapsedSeconds).toBe(0.625);
+      expect(wave.nextScheduledSpawnIndex).toBe(1);
+      expect(sample).toHaveBeenCalledTimes(MAX_SPAWN_ATTEMPTS + 1);
+      expect(readLogicalViewSize).toHaveBeenCalledTimes(5);
+
+      return {
+        scheduledAtOnWaveClock: pending.scheduledAtSeconds,
+        acceptedAtOnAttemptClock: acceptedAt,
+        capBlockedTicks,
+        rejectedAttempts,
+        rejectedSamples,
+        enemy: accepted,
+        wave,
+        draws: sample.mock.results.map(({ value }) => value),
+      };
+    }
+
+    const first = runCornerTrace();
+    expect(first).toMatchObject({
+      scheduledAtOnWaveClock: 0.5,
+      acceptedAtOnAttemptClock: 1.125,
+      capBlockedTicks: 3,
+      rejectedAttempts: 1,
+      rejectedSamples: 12,
+    });
+    expect(runCornerTrace()).toEqual(first);
   });
 
   it("releases at most one successful request per fixed update", () => {
@@ -778,9 +877,8 @@ describe("GameRuntimeSession enemy spawning and pursuit", () => {
     );
   });
 
-  it("activates an entering enemy after pursuit reaches the visible arena", () => {
+  it("activates a warned entrant when pursuit reaches the awareness rectangle", () => {
     const state = createInitialRuntimeState();
-    state.player.position = { x: 100, y: 320 };
     exhaustWaveSchedule(state);
     state.enemies.push(createBasicEnemyState(1, { x: -20, y: 320 }));
     state.nextEnemyId = 2;
@@ -793,25 +891,81 @@ describe("GameRuntimeSession enemy spawning and pursuit", () => {
     expect(state.enemies[0]?.phase).toBe("active");
   });
 
-  it("retains an active enemy while its circle remains outside the visible arena", () => {
+  it("keeps a visible entrant harmless until the warning lead elapses", () => {
     const state = createInitialRuntimeState();
-    exhaustWaveSchedule(state);
-    const enemy = createBasicEnemyState(1, { x: -20, y: 320 });
-    enemy.phase = "active";
+    configureNonDueTestWave(state);
+    state.nextAttackAtSeconds = 100;
+    const enemy = createBasicEnemyState(
+      1,
+      { x: 200, y: 320 },
+      ENTRY_LEAD_SECONDS,
+    );
     state.enemies.push(enemy);
     state.nextEnemyId = 2;
-    const { session } = createSession(
-      state,
-      new SequenceRandomSource([BOTTOM_CENTER_DISTANCE]),
-    );
+    const { session } = createSession(state, new SeededRandomSource(42));
 
-    session.fixedUpdate(1 / 120);
+    session.fixedUpdate(0.5);
+    expect(enemy.phase).toBe("entering");
+    expect(state.player.currentHealth).toBe(3);
 
-    expect(state.enemies).toHaveLength(1);
-    expect(state.enemies[0]?.position.x).toBeLessThan(
-      -BASIC_ENEMY_DEFINITION.collisionRadius,
+    session.fixedUpdate(0.25);
+    expect(enemy.phase).toBe("active");
+    expect(state.player.currentHealth).toBe(2);
+  });
+
+  it("keeps an active enemy's identity, health and cap slot through a pan and scores its death once", () => {
+    const state = createInitialRuntimeState();
+    configureTestWave(state, 1, 100, 1, 0);
+    state.nextAttackAtSeconds = 100;
+    const enemy = {
+      ...createBasicEnemyState(1, { x: 320, y: 320 }),
+      phase: "active" as const,
+      movementSpeedUnitsPerSecond: 0,
+    };
+    state.enemies.push(enemy);
+    state.nextEnemyId = 2;
+    const randomSource = new SequenceRandomSource([BOTTOM_CENTER_DISTANCE]);
+    const { input, session } = createSession(state, randomSource);
+    const size = calculateLogicalViewSize(state.world.view, 9 / 16);
+    const isEnemyVisible = () =>
+      doesCircleIntersectBounds(
+        enemy.position,
+        enemy.collisionRadius,
+        createCenteredView(state.player.position, size),
+      );
+    const initialHealth = enemy.currentHealth;
+    expect(isEnemyVisible()).toBe(true);
+
+    input.movementIntent = createMovementIntent(-1, 0);
+    session.fixedUpdate(1);
+    expect(isEnemyVisible()).toBe(false);
+    expect(state.enemies[0]).toBe(enemy);
+    expect(state.waveSchedule!.elapsedSeconds).toBe(0);
+    expect(randomSource.calls).toHaveLength(0);
+
+    input.movementIntent = createMovementIntent(1, 0);
+    session.fixedUpdate(1);
+    expect(isEnemyVisible()).toBe(true);
+    expect(state.enemies[0]).toBe(enemy);
+    expect(enemy).toMatchObject({
+      id: 1,
+      phase: "active",
+      currentHealth: initialHealth,
+    });
+
+    enemy.currentHealth = 0;
+    input.movementIntent = createMovementIntent(-1, 0);
+    session.fixedUpdate(1);
+    expect(isEnemyVisible()).toBe(false);
+    expect(state.enemies[0]).toBe(enemy);
+    expect(enemy.phase).toBe("dying");
+    expect(state.killCount).toBe(1);
+
+    session.fixedUpdate(
+      enemy.removeAtSimulationSeconds! - state.simulationTimeSeconds,
     );
-    expect(state.enemies[0]?.phase).toBe("active");
+    expect(state.enemies).toEqual([]);
+    expect(state.killCount).toBe(1);
   });
 
   it("retains exact despawn-boundary tangency", () => {
@@ -979,8 +1133,8 @@ describe("GameRuntimeSession enemy spawning and pursuit", () => {
     expect(firstState.enemies.map((enemy) => enemy.phase)).toEqual(
       secondState.enemies.map((enemy) => enemy.phase),
     );
-    expect(firstState.enemies.map((enemy) => enemy.id)).toEqual([1, 2]);
-    expect(secondState.enemies.map((enemy) => enemy.id)).toEqual([1, 2]);
+    expect(firstState.enemies.map((enemy) => enemy.id)).toEqual([2, 3]);
+    expect(secondState.enemies.map((enemy) => enemy.id)).toEqual([2, 3]);
   });
 
   it("replays the same spawn positions, IDs, and schedule after restart", () => {
@@ -1290,7 +1444,7 @@ describe("GameRuntimeSession automatic attack", () => {
       randomSource,
       new SeededRandomSource(84),
     );
-    const steps = [FIRST_WAVE_FIRST_SPAWN_SECONDS, 0.25] as const;
+    const steps = [FIRST_WAVE_FIRST_SPAWN_SECONDS, ENTRY_LEAD_SECONDS] as const;
     session.start();
 
     for (const deltaSeconds of steps) session.fixedUpdate(deltaSeconds);
@@ -1308,7 +1462,7 @@ describe("GameRuntimeSession automatic attack", () => {
     const thirdRun = snapshots.at(-1);
 
     expect(firstRun?.projectiles).toEqual([
-      { id: 1, x: 180, y: 400, collisionRadius: 4 },
+      { id: 1, x: 180, y: 560, collisionRadius: 4 },
     ]);
     expect(randomSource.resetCount).toBe(2);
     expect(secondRun).toEqual(firstRun);
@@ -1317,6 +1471,70 @@ describe("GameRuntimeSession automatic attack", () => {
 });
 
 describe("GameRuntimeSession projectile hit resolution", () => {
+  it("hits the same enemy beyond the old arena whether or not the view narrows after firing", () => {
+    function runShot(narrowAfterFiring: boolean) {
+      const state = createInitialRuntimeState();
+      state.player.position = { x: 360, y: 320 };
+      configureNonDueTestWave(state);
+      const enemy = {
+        ...createBasicEnemyState(1, { x: 620, y: 320 }),
+        phase: "active" as const,
+        movementSpeedUnitsPerSecond: 0,
+        currentHealth: 1,
+      };
+      state.enemies.push(enemy);
+      state.nextEnemyId = 2;
+      const { view } = state.world;
+      let size: LogicalViewSize = calculateLogicalViewSize(view, 16 / 9);
+      const session = new GameRuntimeSession(
+        state,
+        new ControlledMovementInput(),
+        {
+          render: () => {},
+          setTheme: () => {},
+          destroy: () => {},
+          readLogicalViewSize: () => size,
+        },
+        new SeededRandomSource(42),
+        new SeededRandomSource(84),
+      );
+      session.start();
+      session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+      expect(state.projectiles.map(({ id }) => id)).toEqual([1]);
+
+      if (narrowAfterFiring) size = calculateLogicalViewSize(view, 9 / 16);
+      const awareness = createCenteredView(state.player.position, size);
+      const trace = [];
+      let shotLeftView = false;
+      for (let tick = 0; tick < 60; tick += 1) {
+        session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+        const projectile = state.projectiles[0];
+        if (
+          projectile &&
+          !doesCircleIntersectBounds(
+            projectile.position,
+            projectile.collisionRadius,
+            awareness,
+          )
+        ) {
+          shotLeftView = true;
+        }
+        trace.push({
+          shot: projectile ? { ...projectile.position } : null,
+          enemyHealth: enemy.currentHealth,
+          kills: state.killCount,
+        });
+      }
+
+      expect(state.killCount).toBe(1);
+      expect(state.nextProjectileId).toBe(2);
+      expect(shotLeftView).toBe(narrowAfterFiring);
+      return trace;
+    }
+
+    expect(runShot(true)).toEqual(runShot(false));
+  });
+
   it("retires a hitting projectile before the next renderer snapshot", () => {
     const state = createInitialRuntimeState();
     configureNonDueTestWave(state);

@@ -1,9 +1,12 @@
 import type { RandomSource } from "../RandomSource.js";
-import type { Bounds } from "../arena/index.js";
+import { clampCircleCenterToBounds, type Bounds } from "../arena/Arena.js";
 import type { EnemyDefinition } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
-import type { PerimeterSample } from "./PerimeterSampling.js";
-import { createEnemySpawnCandidate } from "./SpawnGeometry.js";
+import {
+  samplePerimeterPoint,
+  type PerimeterSample,
+} from "./PerimeterSampling.js";
+import { createEnemySpawnBounds } from "./SpawnGeometry.js";
 
 /** Minimum warning time from a candidate center to player-circle contact. */
 export const MINIMUM_CONTACT_TIME_SECONDS = 1.25;
@@ -80,7 +83,8 @@ export function calculateEnemyContactTimeSeconds(
  * Exhaustion is a normal no-spawn result; an unfair fallback is never used.
  */
 export function tryCreateFairEnemySpawnCandidate(
-  visibleBounds: Bounds,
+  awarenessBounds: Bounds,
+  worldBounds: Bounds,
   enemyDefinition: EnemyDefinition,
   entryLeadSeconds: number,
   playerPosition: Readonly<LogicalPosition>,
@@ -97,17 +101,55 @@ export function tryCreateFairEnemySpawnCandidate(
     throw new RangeError("Maximum spawn attempts must be a positive integer.");
   }
 
+  const radius = enemyDefinition.collisionRadius;
+  const spawnBounds = createEnemySpawnBounds(
+    awarenessBounds,
+    enemyDefinition,
+    entryLeadSeconds,
+  );
+  const { x, y, width, height } = worldBounds;
+  const right = x + width;
+  const bottom = y + height;
+  if (
+    ![x, y, width, height, right, bottom].every(Number.isFinite) ||
+    right <= x ||
+    bottom <= y
+  ) {
+    throw new RangeError("Spawn world must have finite, positive extents.");
+  }
+  if (width < 2 * radius || height < 2 * radius) return null;
+
+  // The straight path between two legal centers stays inside the inset world.
+  const reachableTarget = clampCircleCenterToBounds(
+    playerPosition,
+    radius,
+    worldBounds,
+  );
+  if (
+    Math.hypot(
+      reachableTarget.x - playerPosition.x,
+      reachableTarget.y - playerPosition.y,
+    ) >
+    radius + playerCollisionRadius
+  ) {
+    return null;
+  }
+
   for (let attempt = 0; attempt < maxSpawnAttempts; attempt += 1) {
-    const candidate = createEnemySpawnCandidate(
-      visibleBounds,
-      enemyDefinition,
-      entryLeadSeconds,
-      randomSource,
-    );
+    const candidate = samplePerimeterPoint(spawnBounds, randomSource);
+    if (
+      candidate.position.x - x < radius ||
+      right - candidate.position.x < radius ||
+      candidate.position.y - y < radius ||
+      bottom - candidate.position.y < radius
+    ) {
+      continue;
+    }
+
     const contactTimeSeconds = calculateEnemyContactTimeSeconds(
       candidate.position,
       playerPosition,
-      enemyDefinition.collisionRadius,
+      radius,
       playerCollisionRadius,
       enemyDefinition.movementSpeedUnitsPerSecond,
     );

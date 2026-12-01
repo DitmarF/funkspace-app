@@ -679,39 +679,40 @@ describe("CanvasGameRenderer", () => {
     expect(context.fill).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps a visible entrant marked before its legacy activation", () => {
+  it("moves the warning from the view edge to a visible harmless entrant", () => {
     const { canvas, container, context } = createCanvas(360, 640);
     const renderer = new CanvasGameRenderer({
       canvas,
       viewport: container,
       theme: initialTheme,
     });
-    renderer.render(
-      createRenderSnapshot({
-        playerY: -100,
-        enemies: [
-          { id: 1, phase: "entering", x: 180, y: -66, collisionRadius: 12 },
-        ],
-        joystick: null,
-      }),
-    );
+    const snapshot = createRenderSnapshot({
+      playerY: 400,
+      enemies: [
+        { id: 1, phase: "entering", x: 180, y: 10, collisionRadius: 12 },
+      ],
+      joystick: null,
+    });
+
+    renderer.render(snapshot);
+
+    expect(context.moveTo).toHaveBeenCalledWith(174, 2);
+    expect(context.lineTo).toHaveBeenCalledWith(180, 12);
+    expect(context.arc).toHaveBeenCalledOnce();
+    vi.clearAllMocks();
+
+    renderer.render({ ...snapshot, playerY: 310 });
 
     expect(context.arc).toHaveBeenNthCalledWith(
       1,
       180,
-      -100,
+      310,
       12,
       0,
       Math.PI * 2,
     );
-    expect(context.arc).toHaveBeenNthCalledWith(
-      2,
-      180,
-      354,
-      12,
-      0,
-      Math.PI * 2,
-    );
+    expect(context.arc).toHaveBeenNthCalledWith(2, 180, 20, 12, 0, Math.PI * 2);
+    expect(context.moveTo).not.toHaveBeenCalled();
     expect(context.stroke).toHaveBeenCalledOnce();
     expect(context.fill).toHaveBeenCalledOnce();
   });
@@ -1146,6 +1147,31 @@ describe("CanvasGameRenderer", () => {
       expect(controls.setScreenLayout).toHaveBeenLastCalledWith(null);
     },
   );
+
+  it("exposes the last usable logical view during collapse until destroy", () => {
+    vi.stubGlobal("ResizeObserver", ResizeObserverMock);
+    const { canvas, container } = createCanvas(0, 0);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+    const observer = resizeObservers[0]!;
+
+    expect(renderer.readLogicalViewSize()).toBeNull();
+    observer.emit(360, 640);
+    const portrait = renderer.readLogicalViewSize();
+    expect(portrait).toEqual({ width: 360, height: 640 });
+    observer.emit(0, 0);
+    expect(renderer.readLogicalViewSize()).toBe(portrait);
+    observer.emit(640, 360);
+    expect(renderer.readLogicalViewSize()).toEqual({ width: 640, height: 360 });
+
+    renderer.destroy();
+    expect(renderer.readLogicalViewSize()).toBeNull();
+    observer.emit(360, 640);
+    expect(renderer.readLogicalViewSize()).toBeNull();
+  });
 
   it("reuses its Canvas and observer across repeated session restarts", () => {
     vi.stubGlobal("ResizeObserver", ResizeObserverMock);
