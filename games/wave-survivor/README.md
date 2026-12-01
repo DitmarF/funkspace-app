@@ -31,6 +31,11 @@ The gun starts each attempt with 10 rounds. The tenth shot starts a two-second
 automatic reload from unlimited reserve. Reload uses simulation time, which
 stops while paused or choosing an upgrade. Replay starts with a full magazine.
 
+The knife uses a 48-unit center reach, a 120-degree sweep, and 0.8 seconds of
+shared attack recovery. The swing deals 1 damage to each eligible enemy inside
+its sector and displays that sector in world space for 0.15 simulation seconds.
+The standalone demo starts with the gun. Public selection follows in WS-R2.5.
+
 ## Current status and integration
 
 The standalone game passed Gate 2, including its pacing, in September 2026.

@@ -465,6 +465,92 @@ describe("CanvasGameRenderer", () => {
     expect(context.arc).toHaveBeenLastCalledWith(247, 193, 9, 0, Math.PI * 2);
   });
 
+  it("draws the committed knife sector under the camera transform after pan and resize", () => {
+    const { canvas, container, context, strokeStyles } = createCanvas(360, 640);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+    const snapshot = createRenderSnapshot({
+      joystick: null,
+      knifeSweep: {
+        origin: { x: 181, y: 322 },
+        facing: { x: 0, y: -1 },
+        radius: 48,
+        halfAngleRadians: Math.PI / 3,
+      },
+    });
+
+    function expectCommittedSector(translateX: number, translateY: number) {
+      expect(context.translate).toHaveBeenCalledExactlyOnceWith(
+        translateX,
+        translateY,
+      );
+      expect(context.moveTo).toHaveBeenCalledExactlyOnceWith(181, 322);
+      expect(context.arc).toHaveBeenNthCalledWith(
+        1,
+        181,
+        322,
+        48,
+        -Math.PI / 2 - Math.PI / 3,
+        -Math.PI / 2 + Math.PI / 3,
+      );
+      expect(context.closePath).toHaveBeenCalledOnce();
+      expect(context.stroke).toHaveBeenCalledOnce();
+      expect(strokeStyles.at(-1)).toBe(initialTheme.colors.effect);
+      const translateOrder = vi.mocked(context.translate).mock
+        .invocationCallOrder[0]!;
+      const sectorOrder = vi.mocked(context.arc).mock.invocationCallOrder[0]!;
+      const strokeOrder = vi.mocked(context.stroke).mock
+        .invocationCallOrder[0]!;
+      const restoreOrder = vi.mocked(context.restore).mock
+        .invocationCallOrder[0]!;
+      expect(translateOrder).toBeLessThan(sectorOrder);
+      expect(sectorOrder).toBeLessThan(strokeOrder);
+      expect(strokeOrder).toBeLessThan(restoreOrder);
+    }
+
+    vi.clearAllMocks();
+    renderer.render(snapshot);
+    expectCommittedSector(-0, -0);
+
+    vi.clearAllMocks();
+    renderer.render({ ...snapshot, playerX: 218 });
+    expectCommittedSector(-38, -0);
+
+    vi.clearAllMocks();
+    renderer.resize(640, 360, 1);
+    expectCommittedSector(102, -140);
+  });
+
+  it("shows a right-facing knife marker before the first swing", () => {
+    const { canvas, container, context } = createCanvas(360, 640);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+
+    renderer.render(
+      createRenderSnapshot({
+        joystick: null,
+        knifeFacing: { x: 1, y: 0 },
+      }),
+    );
+
+    expect(context.arc).toHaveBeenCalledExactlyOnceWith(
+      180,
+      320,
+      12,
+      0,
+      Math.PI * 2,
+    );
+    expect(context.moveTo).toHaveBeenCalledExactlyOnceWith(195, 320);
+    expect(context.lineTo).toHaveBeenCalledExactlyOnceWith(201, 320);
+    expect(context.stroke).toHaveBeenCalledOnce();
+  });
+
   it("translates stable landmarks and actors together before restoring the fixed HUD", () => {
     const { canvas, container, context } = createCanvas(360, 640);
     const renderer = new CanvasGameRenderer({

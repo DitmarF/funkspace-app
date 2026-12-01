@@ -9,6 +9,31 @@ import {
   type LogicalPosition,
 } from "../geometry/index.js";
 
+/** An attack may target a living enemy whose body intersects the current view. */
+export function isVisibleAttackTarget(
+  enemy: Readonly<EnemyState>,
+  awarenessBounds: Bounds,
+): boolean {
+  return (
+    isEnemyTargetable(enemy) &&
+    enemy.currentHealth > 0 &&
+    isEnemyStateValid(enemy) &&
+    doesCircleIntersectBounds(
+      enemy.position,
+      enemy.collisionRadius,
+      awarenessBounds,
+    )
+  );
+}
+
+/** Compare inclusive reach with room for rounding in the squared distance. */
+export function isWithinSquaredAttackReach(
+  squaredDistance: number,
+  squaredReach: number,
+): boolean {
+  return squaredDistance - squaredReach <= squaredReach * Number.EPSILON * 32;
+}
+
 /**
  * Select the nearest visible, damageable enemy within center-to-center reach.
  *
@@ -28,26 +53,13 @@ export function findNearestTargetableEnemy(
   let nearestSquaredDistance = Number.POSITIVE_INFINITY;
 
   for (const enemy of enemies) {
-    if (
-      !isEnemyStateValid(enemy) ||
-      !isEnemyTargetable(enemy) ||
-      enemy.currentHealth <= 0
-    ) {
-      continue;
-    }
-
     const distanceX = enemy.position.x - playerPosition.x;
     const distanceY = enemy.position.y - playerPosition.y;
     const squaredDistance = distanceX * distanceX + distanceY * distanceY;
 
     if (
-      !Number.isFinite(squaredDistance) ||
-      squaredDistance > maxSquaredReach ||
-      !doesCircleIntersectBounds(
-        enemy.position,
-        enemy.collisionRadius,
-        awarenessBounds,
-      )
+      !isWithinSquaredAttackReach(squaredDistance, maxSquaredReach) ||
+      !isVisibleAttackTarget(enemy, awarenessBounds)
     ) {
       continue;
     }

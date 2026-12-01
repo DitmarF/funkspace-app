@@ -3,6 +3,10 @@ import {
   type WorldDefinition,
 } from "../arena/WorldDefinition.js";
 import {
+  INITIAL_ATTACK_FACING,
+  type KnifeSweepSector,
+} from "../combat/KnifeSweep.js";
+import {
   createMagazineState,
   type MagazineState,
 } from "../combat/MagazineState.js";
@@ -79,6 +83,11 @@ export interface RuntimeState {
   nextProjectileId: number;
   selectedWeapon: WeaponDefinition["kind"];
   gunMagazine: MagazineState;
+  attackFacing: Readonly<LogicalPosition>;
+  activeKnifeSweep: {
+    readonly sector: KnifeSweepSector;
+    readonly expiresAtSeconds: number;
+  } | null;
   nextAttackAtSeconds: number;
   killCount: number;
 }
@@ -114,6 +123,8 @@ export function createInitialRuntimeState(
     nextProjectileId: 1,
     selectedWeapon: GUN_DEFINITION.kind,
     gunMagazine: createMagazineState(GUN_DEFINITION),
+    attackFacing: INITIAL_ATTACK_FACING,
+    activeKnifeSweep: null,
     nextAttackAtSeconds: 0,
     killCount: 0,
   };

@@ -27,6 +27,10 @@ import {
 } from "../domain/enemies/ChargerBoss.js";
 import { doesBossSweepContactPlayer } from "../domain/combat/BossContactSweep.js";
 import {
+  createKnifeSweepSector,
+  resolveKnifeSweep,
+} from "../domain/combat/KnifeSweep.js";
+import {
   advanceMagazineReload,
   spendMagazineRound,
 } from "../domain/combat/MagazineState.js";
@@ -40,6 +44,7 @@ import {
   findNearestTargetableEnemy,
   GUN_DEFINITION,
   isPlayerInvulnerable,
+  KNIFE_DEFINITION,
   resolvePlayerContactDamage,
   resolveProjectileHit,
 } from "../domain/combat/index.js";
@@ -100,6 +105,7 @@ import {
 } from "../domain/waves/index.js";
 
 const UPGRADE_OPTION_COUNT = 3;
+const KNIFE_SWEEP_CUE_SECONDS = 0.15;
 const NO_PENDING_UPGRADE_OPTIONS: readonly UpgradeId[] = Object.freeze([]);
 
 /** Owns the current deterministic session and coordinates one fixed update. */
@@ -248,6 +254,7 @@ export class GameRuntimeSession {
     this.state.bossEntryPending = nextWaveSchedule === null;
     this.state.enemies = [];
     this.state.projectiles = [];
+    this.state.activeKnifeSweep = null;
     this.state.nextAttackAtSeconds = 0;
     this.resetMovementInput();
 
@@ -336,11 +343,19 @@ export class GameRuntimeSession {
       GUN_DEFINITION,
       nextSimulationTimeSeconds,
     );
-    this.emitGunProjectileIfReady(awareness, nextSimulationTimeSeconds);
+    if (
+      this.state.activeKnifeSweep &&
+      nextSimulationTimeSeconds >= this.state.activeKnifeSweep.expiresAtSeconds
+    ) {
+      this.state.activeKnifeSweep = null;
+    }
+    finalBossDefeated =
+      this.commitAutomaticAttackIfReady(awareness, nextSimulationTimeSeconds) ||
+      finalBossDefeated;
     finalBossDefeated =
       this.updateProjectiles(deltaSeconds, nextSimulationTimeSeconds) ||
       finalBossDefeated;
-    // Projectile hits transition defeated enemies before contact eligibility is
+    // Attack hits transition defeated enemies before contact eligibility is
     // evaluated, so a same-update defeat cannot damage the player.
     this.resolvePlayerEnemyContact(
       nextSimulationTimeSeconds,
@@ -442,6 +457,12 @@ export class GameRuntimeSession {
       enemies,
       ...(lastNormalEnemyId === undefined ? {} : { lastNormalEnemyId }),
       projectiles: Object.freeze(projectileSnapshots),
+      ...(this.state.selectedWeapon === KNIFE_DEFINITION.kind
+        ? { knifeFacing: this.state.attackFacing }
+        : {}),
+      ...(this.state.activeKnifeSweep
+        ? { knifeSweep: this.state.activeKnifeSweep.sector }
+        : {}),
       joystick: joystick ? Object.freeze({ ...joystick }) : null,
     });
     this.presentation.render(snapshot);
@@ -456,6 +477,7 @@ export class GameRuntimeSession {
     this.destroyed = true;
     this.state.enemies = [];
     this.state.projectiles = [];
+    this.state.activeKnifeSweep = null;
 
     this.input?.reset();
     this.input?.destroy();
@@ -661,54 +683,84 @@ export class GameRuntimeSession {
     );
   }
 
-  private emitGunProjectileIfReady(
+  /** Commit the selected attack and report a final-boss defeat from melee. */
+  private commitAutomaticAttackIfReady(
     awareness: Bounds,
     simulationTimeSeconds: number,
-  ): void {
+  ): boolean {
+    const { selectedWeapon, gunMagazine, nextAttackAtSeconds } = this.state;
     if (
-      this.state.selectedWeapon !== GUN_DEFINITION.kind ||
-      this.state.gunMagazine.rounds === 0 ||
-      !Number.isFinite(this.state.nextAttackAtSeconds) ||
-      this.state.nextAttackAtSeconds < 0 ||
-      simulationTimeSeconds < this.state.nextAttackAtSeconds
+      selectedWeapon === "shotgun" ||
+      !Number.isFinite(nextAttackAtSeconds) ||
+      nextAttackAtSeconds < 0 ||
+      simulationTimeSeconds < nextAttackAtSeconds
     ) {
-      return;
+      return false;
     }
 
+    const weapon =
+      selectedWeapon === KNIFE_DEFINITION.kind
+        ? KNIFE_DEFINITION
+        : GUN_DEFINITION;
+    if (weapon.kind === GUN_DEFINITION.kind && gunMagazine.rounds === 0)
+      return false;
+
+    const origin = this.state.player.position;
     const target = findNearestTargetableEnemy(
-      this.state.player.position,
+      origin,
       this.state.enemies,
       awareness,
-      GUN_DEFINITION.reachUnits,
+      weapon.reachUnits,
     );
-    if (!target) return;
+    if (!target) return false;
 
-    const nextAttackAtSeconds =
-      simulationTimeSeconds +
-      getEffectiveAttackCooldownSeconds(
-        GUN_DEFINITION.recoverySeconds,
-        this.state.upgrades,
+    const recoverySeconds =
+      weapon.kind === KNIFE_DEFINITION.kind
+        ? weapon.recoverySeconds
+        : getEffectiveAttackCooldownSeconds(
+            weapon.recoverySeconds,
+            this.state.upgrades,
+          );
+    const recoveryEndsAt = simulationTimeSeconds + recoverySeconds;
+    if (!Number.isFinite(recoveryEndsAt)) return false;
+
+    if (weapon.kind === KNIFE_DEFINITION.kind) {
+      const sector = createKnifeSweepSector(
+        origin,
+        target.position,
+        this.state.attackFacing,
       );
-    if (!Number.isFinite(nextAttackAtSeconds)) return;
+      resolveKnifeSweep(sector, this.state.enemies, awareness);
+      this.state.attackFacing = sector.facing;
+      this.state.activeKnifeSweep = {
+        sector,
+        expiresAtSeconds: simulationTimeSeconds + KNIFE_SWEEP_CUE_SECONDS,
+      };
+      this.state.nextAttackAtSeconds = recoveryEndsAt;
+      return this.transitionDefeatedEnemies(simulationTimeSeconds);
+    }
 
     const spentMagazine = spendMagazineRound(
-      this.state.gunMagazine,
-      GUN_DEFINITION,
+      gunMagazine,
+      weapon,
       simulationTimeSeconds,
     );
-    if (!spentMagazine) return;
+    if (!spentMagazine) return false;
 
-    this.state.projectiles.push(
-      createProjectileState(
-        this.state.nextProjectileId,
-        this.state.player.position,
-        target.position,
-        GUN_DEFINITION,
-      ),
+    const projectile = createProjectileState(
+      this.state.nextProjectileId,
+      origin,
+      target.position,
+      weapon,
     );
+    this.state.projectiles.push(projectile);
     this.state.nextProjectileId += 1;
     this.state.gunMagazine = spentMagazine;
-    this.state.nextAttackAtSeconds = nextAttackAtSeconds;
+    this.state.nextAttackAtSeconds = recoveryEndsAt;
+    if (target.position.x !== origin.x || target.position.y !== origin.y) {
+      this.state.attackFacing = projectile.direction;
+    }
+    return false;
   }
 
   /**

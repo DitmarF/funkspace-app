@@ -1,7 +1,9 @@
 import type { GameTheme } from "../GameTheme.js";
 import type { LogicalViewSize } from "./arena/WorldView.js";
+import type { KnifeSweepSector } from "./combat/KnifeSweep.js";
 import type { EnemyPhase } from "./enemies/EnemyState.js";
 import type { BossActionTelegraph } from "./enemies/ChargerBoss.js";
+import type { LogicalPosition } from "./geometry/LogicalPosition.js";
 import type { RuntimePhase } from "./state/RuntimeState.js";
 import type { PerimeterEdge } from "./spawning/PerimeterSampling.js";
 
@@ -53,6 +55,8 @@ export interface GameRenderSnapshot {
   readonly lastNormalEnemyId?: number;
   readonly enemies: readonly EnemyRenderSnapshot[];
   readonly projectiles: readonly ProjectileRenderSnapshot[];
+  readonly knifeFacing?: Readonly<LogicalPosition>;
+  readonly knifeSweep?: KnifeSweepSector;
   readonly joystick: JoystickRenderSnapshot | null;
 }
 

@@ -43,6 +43,9 @@ const BOSS_ENTRY_INWARD = {
 const ENEMY_LINE_WIDTH = 2;
 const PLAYER_INVULNERABILITY_RING_GAP = 4;
 const PLAYER_INVULNERABILITY_RING_LINE_WIDTH = 2;
+const KNIFE_CUE_LINE_WIDTH = 2;
+const KNIFE_FACING_GAP = 3;
+const KNIFE_FACING_LENGTH = 6;
 const HEALTH_BAR_X = 10;
 const HEALTH_BAR_Y = 10;
 const HEALTH_BAR_WIDTH = 84;
@@ -211,6 +214,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
       if (snapshot) {
         this.drawBossActions(snapshot.enemies);
         this.drawEnemies(snapshot.enemies);
+        this.drawKnifeSweep(snapshot);
         context.fillStyle = theme.colors.player;
         context.beginPath();
         context.arc(
@@ -224,6 +228,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
         if (snapshot.isPlayerInvulnerable) {
           this.drawPlayerInvulnerabilityRing(snapshot);
         }
+        this.drawKnifeFacing(snapshot);
         this.drawProjectiles(snapshot.projectiles);
       }
     } finally {
@@ -666,6 +671,47 @@ export class CanvasGameRenderer implements GamePresentationPort {
       );
       this.context.fill();
     }
+  }
+
+  private drawKnifeSweep(snapshot: GameRenderSnapshot): void {
+    const { knifeSweep } = snapshot;
+    if (!knifeSweep || !this.context || !this.theme) return;
+
+    const { origin, facing, radius, halfAngleRadians } = knifeSweep;
+    const angle = Math.atan2(facing.y, facing.x);
+    this.context.strokeStyle = this.theme.colors.effect;
+    this.context.lineWidth = KNIFE_CUE_LINE_WIDTH;
+    this.context.beginPath();
+    this.context.moveTo(origin.x, origin.y);
+    this.context.arc(
+      origin.x,
+      origin.y,
+      radius,
+      angle - halfAngleRadians,
+      angle + halfAngleRadians,
+    );
+    this.context.closePath();
+    this.context.stroke();
+  }
+
+  private drawKnifeFacing(snapshot: GameRenderSnapshot): void {
+    const { knifeFacing, playerX, playerY, playerCollisionRadius } = snapshot;
+    if (!knifeFacing || !this.context || !this.theme) return;
+
+    const start = playerCollisionRadius + KNIFE_FACING_GAP;
+    const end = start + KNIFE_FACING_LENGTH;
+    this.context.strokeStyle = this.theme.colors.effect;
+    this.context.lineWidth = KNIFE_CUE_LINE_WIDTH;
+    this.context.beginPath();
+    this.context.moveTo(
+      playerX + knifeFacing.x * start,
+      playerY + knifeFacing.y * start,
+    );
+    this.context.lineTo(
+      playerX + knifeFacing.x * end,
+      playerY + knifeFacing.y * end,
+    );
+    this.context.stroke();
   }
 
   private drawPlayerInvulnerabilityRing(snapshot: GameRenderSnapshot): void {
