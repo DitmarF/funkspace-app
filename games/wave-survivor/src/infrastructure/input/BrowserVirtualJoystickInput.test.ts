@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ZERO_MOVEMENT_INTENT } from "../../domain/movement/MovementIntent.js";
+import type { LogicalViewSize } from "../../domain/arena/WorldView.js";
 import { BrowserVirtualJoystickInput } from "./BrowserVirtualJoystickInput.js";
 import { VIRTUAL_JOYSTICK_GEOMETRY } from "./VirtualJoystickConfig.js";
 
@@ -11,26 +12,6 @@ interface ClientRectValues {
   readonly width: number;
   readonly height: number;
 }
-
-const resizeObservers: ResizeObserverMock[] = [];
-
-class ResizeObserverMock {
-  readonly disconnect = vi.fn();
-  readonly observe = vi.fn();
-
-  constructor(private readonly callback: ResizeObserverCallback) {
-    resizeObservers.push(this);
-  }
-
-  emit(): void {
-    this.callback([], this as unknown as ResizeObserver);
-  }
-}
-
-afterEach(() => {
-  resizeObservers.length = 0;
-  vi.unstubAllGlobals();
-});
 
 class FakePointerSurface {
   readonly capturedPointerIds = new Set<number>();
@@ -137,12 +118,37 @@ function createPointerEvent(
   return { event, preventDefault };
 }
 
-function createHarness(clientRect = createClientRect(), touchAction = "") {
+function createHarness(
+  clientRect = createClientRect(),
+  touchAction = "",
+  logicalSize?: LogicalViewSize,
+) {
   const surface = new FakePointerSurface(clientRect);
   surface.style.touchAction = touchAction;
   const input = new BrowserVirtualJoystickInput(
     surface as unknown as HTMLCanvasElement,
   );
+  const setClientLayout = (
+    rect: ClientRectValues,
+    viewSize: LogicalViewSize = { width: 360, height: 640 },
+  ) => {
+    surface.setClientRect(rect);
+    input.setScreenLayout(
+      rect.width > 0 && rect.height > 0
+        ? {
+            logicalSize: viewSize,
+            fit: {
+              displayWidth: rect.width,
+              displayHeight: rect.height,
+              scale: rect.width / viewSize.width,
+              horizontalOffset: 32.25,
+              verticalOffset: 17.125,
+            },
+          }
+        : null,
+    );
+  };
+  setClientLayout(clientRect, logicalSize);
   const center = getJoystickCenter(clientRect);
 
   const emitPointer = (
@@ -163,7 +169,7 @@ function createHarness(clientRect = createClientRect(), touchAction = "") {
     return pointerEvent.preventDefault;
   };
 
-  return { center, emitPointer, input, surface };
+  return { center, emitPointer, input, setClientLayout, surface };
 }
 
 describe("BrowserVirtualJoystickInput activation", () => {
@@ -319,16 +325,11 @@ describe("BrowserVirtualJoystickInput coordinate mapping", () => {
     expect(surface.getBoundingClientRectCalls).toBe(readsAfterConstruction);
   });
 
-  it("refreshes cached logical geometry when the Canvas resizes", () => {
-    vi.stubGlobal("ResizeObserver", ResizeObserverMock);
-    const { input, surface } = createHarness();
-    const observer = resizeObservers[0];
-    if (!observer) throw new Error("Resize observer was not created.");
-    surface.setClientRect(
+  it("refreshes cached logical geometry from the renderer fit without layout reads", () => {
+    const { input, setClientLayout, surface } = createHarness();
+    setClientLayout(
       createClientRect({ width: 720, height: 1280, left: 120, top: 80 }),
     );
-
-    observer.emit();
 
     expect(input.readPresentationSnapshot()).toMatchObject({
       centerX: 36,
@@ -336,8 +337,7 @@ describe("BrowserVirtualJoystickInput coordinate mapping", () => {
       baseRadius: 26,
       knobRadius: 11,
     });
-    input.destroy();
-    expect(observer.disconnect).toHaveBeenCalledOnce();
+    expect(surface.getBoundingClientRectCalls).toBe(0);
   });
 
   it("accounts for a translated Canvas rectangle", () => {
@@ -380,6 +380,111 @@ describe("BrowserVirtualJoystickInput coordinate mapping", () => {
     expect(input.readMovementIntent()).toEqual({ x: 1, y: 0 });
   });
 
+  it("maps an offset fractional landscape fit once and rejects the letterbox", () => {
+    const size = { width: 640, height: 360 };
+    const scale = 641 / 1024;
+    const clientRect = createClientRect({
+      left: 121.4375,
+      top: 37.125,
+      width: size.width * scale,
+      height: size.height * scale,
+    });
+    const { emitPointer, input, surface } = createHarness(clientRect, "", size);
+    const draw = input.readPresentationSnapshot()!;
+    // The browser may quantize the rendered CSS dimensions of a fractional fit.
+    const renderedRect = {
+      ...clientRect,
+      width: clientRect.width - 1 / 64,
+      height: clientRect.height - 1 / 64,
+    };
+    surface.setClientRect(renderedRect);
+
+    expect(
+      emitPointer("pointerdown", { clientX: clientRect.left - 0.5 }),
+    ).not.toHaveBeenCalled();
+    expect(surface.setPointerCaptureCalls).toEqual([]);
+    expect(
+      emitPointer("pointerdown", {
+        clientX:
+          renderedRect.left + draw.centerX * (renderedRect.width / size.width),
+        clientY:
+          renderedRect.top + draw.centerY * (renderedRect.height / size.height),
+      }),
+    ).toHaveBeenCalledOnce();
+    expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+    expect(input.readPresentationSnapshot()?.active).toBe(true);
+    expect(input.readPresentationSnapshot()?.knobX).toBeCloseTo(
+      draw.centerX,
+      10,
+    );
+    expect(input.readPresentationSnapshot()?.knobY).toBeCloseTo(
+      draw.centerY,
+      10,
+    );
+  });
+
+  it("keeps a neutral or steering captured pointer stable through valid resize", () => {
+    const { center, emitPointer, input, setClientLayout, surface } =
+      createHarness();
+    emitPointer("pointerdown");
+    const portrait = input.readPresentationSnapshot()!;
+    const landscape = createClientRect({
+      left: 114.5,
+      top: 80.25,
+      width: 400,
+      height: 225,
+    });
+
+    setClientLayout(landscape, { width: 640, height: 360 });
+    emitPointer("pointermove");
+
+    const resized = input.readPresentationSnapshot()!;
+    expect(resized.centerY).not.toBe(portrait.centerY);
+    expect(resized.knobX).toBe(resized.centerX);
+    expect(resized.knobY).toBe(resized.centerY);
+    expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+
+    const movedX = center.x + VIRTUAL_JOYSTICK_GEOMETRY.baseRadiusCssPixels / 2;
+    emitPointer("pointermove", { clientX: movedX });
+    const steering = input.readMovementIntent();
+    expect(steering.x).toBeGreaterThan(0);
+    expect(steering.x).toBeLessThan(1);
+    setClientLayout(createClientRect({ left: 3.25, top: 12.5 }));
+    emitPointer("pointermove", { clientX: movedX });
+
+    expect(input.readMovementIntent()).toBe(steering);
+    expect(surface.capturedPointerIds.has(1)).toBe(true);
+    expect(surface.releasePointerCaptureCalls).toEqual([]);
+    expect(surface.getBoundingClientRectCalls).toBe(1);
+    emitPointer("pointermove");
+    expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+  });
+
+  it("keeps the activation circle within a short fit", () => {
+    const rect = createClientRect({
+      left: 11.5,
+      top: 29,
+      width: 60,
+      height: 60,
+    });
+    const { emitPointer, input } = createHarness(rect, "", {
+      width: 480,
+      height: 480,
+    });
+    const draw = input.readPresentationSnapshot()!;
+
+    expect(draw.centerX).toBe(240);
+    expect(draw.centerY).toBe(240);
+    expect(draw.baseRadius).toBeLessThan(240);
+    expect(
+      emitPointer("pointerdown", {
+        clientX: rect.left + 30,
+        clientY: rect.top + 30,
+      }),
+    ).toHaveBeenCalledOnce();
+    expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+  });
+
   it("safely ignores a zero-size Canvas rectangle", () => {
     const { emitPointer, input, surface } = createHarness(
       createClientRect({ width: 0 }),
@@ -390,6 +495,27 @@ describe("BrowserVirtualJoystickInput coordinate mapping", () => {
     expect(surface.setPointerCaptureCalls).toHaveLength(0);
     expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
     expect(input.readPresentationSnapshot()).toBeNull();
+  });
+
+  it("resets a captured gesture on collapse and accepts new input after restore", () => {
+    const { center, emitPointer, input, setClientLayout, surface } =
+      createHarness();
+    emitPointer("pointerdown");
+    emitPointer("pointermove", { clientX: center.x + 52 });
+    expect(input.readMovementIntent()).toEqual({ x: 1, y: 0 });
+
+    setClientLayout(createClientRect({ width: 0 }));
+    expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+    expect(input.readPresentationSnapshot()).toBeNull();
+    expect(surface.releasePointerCaptureCalls).toEqual([1]);
+
+    setClientLayout(createClientRect());
+    emitPointer("pointermove", { clientX: center.x + 52 });
+    expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+    expect(input.readPresentationSnapshot()?.active).toBe(false);
+    emitPointer("pointerdown", { pointerId: 2 });
+    expect(surface.setPointerCaptureCalls).toEqual([1, 2]);
+    expect(input.readPresentationSnapshot()?.active).toBe(true);
   });
 });
 

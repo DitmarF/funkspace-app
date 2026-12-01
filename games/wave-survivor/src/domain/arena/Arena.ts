@@ -43,7 +43,7 @@ export function clampCircleCenterToBounds(
   };
 }
 
-/** Fixed dimensions used by the original presentation and encounter rules. */
+/** Fixed dimensions of the legacy encounter rectangle. */
 export const ARENA = Object.freeze({
   width: 360,
   height: 640,
@@ -57,5 +57,5 @@ export const LEGACY_ENCOUNTER_BOUNDS = createBounds(
   ARENA.height,
 );
 
-/** The original presentation still draws the encounter rectangle as its view. */
+/** Original arena bounds used by legacy encounter fixtures. */
 export const VISIBLE_ARENA_BOUNDS = LEGACY_ENCOUNTER_BOUNDS;

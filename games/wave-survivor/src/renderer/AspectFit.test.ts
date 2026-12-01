@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARENA } from "../domain/arena/index.js";
+import { PROTOTYPE_WORLD } from "../domain/arena/WorldDefinition.js";
 import { calculateAspectFit } from "./AspectFit.js";
 
 function expectFit(
@@ -13,7 +13,13 @@ function expectFit(
     readonly verticalOffset: number;
   },
 ): void {
-  const fit = calculateAspectFit(availableWidth, availableHeight);
+  const layout = calculateAspectFit(
+    availableWidth,
+    availableHeight,
+    PROTOTYPE_WORLD.view,
+  );
+  expect(layout).not.toBeNull();
+  const { fit, logicalSize } = layout!;
 
   expect(fit.scale).toBeCloseTo(expected.scale);
   expect(fit.displayWidth).toBeCloseTo(expected.displayWidth);
@@ -21,22 +27,25 @@ function expectFit(
   expect(fit.horizontalOffset).toBeCloseTo(expected.horizontalOffset);
   expect(fit.verticalOffset).toBeCloseTo(expected.verticalOffset);
   expect(fit.displayWidth / fit.displayHeight).toBeCloseTo(
-    ARENA.width / ARENA.height,
+    logicalSize.width / logicalSize.height,
+  );
+  expect(logicalSize.width * logicalSize.height).toBeCloseTo(
+    PROTOTYPE_WORLD.view.area,
   );
 }
 
 describe("calculateAspectFit", () => {
-  it("fits a small phone by height", () => {
-    expectFit(320, 568, {
-      scale: 0.8875,
-      displayWidth: 319.5,
-      displayHeight: 568,
-      horizontalOffset: 0.25,
-      verticalOffset: 0,
+  it("fits a small tall phone with a fractional letterbox", () => {
+    expectFit(320, 570, {
+      scale: 320 / 360,
+      displayWidth: 320,
+      displayHeight: 640 * (320 / 360),
+      horizontalOffset: 0,
+      verticalOffset: (570 - 640 * (320 / 360)) / 2,
     });
   });
 
-  it("centers the arena vertically on a tall phone", () => {
+  it("centers the view vertically on a tall phone", () => {
     expectFit(390, 844, {
       scale: 390 / 360,
       displayWidth: 390,
@@ -46,23 +55,33 @@ describe("calculateAspectFit", () => {
     });
   });
 
-  it("centers the arena horizontally on a tablet", () => {
+  it("uses the available aspect on a tablet", () => {
     expectFit(600, 800, {
-      scale: 1.25,
-      displayWidth: 450,
+      scale: Math.sqrt((600 * 800) / PROTOTYPE_WORLD.view.area),
+      displayWidth: 600,
       displayHeight: 800,
-      horizontalOffset: 75,
+      horizontalOffset: 0,
       verticalOffset: 0,
     });
   });
 
-  it("applies the display cap and centers the arena on desktop", () => {
+  it("applies the display cap and centers the landscape view on desktop", () => {
     expectFit(1920, 1080, {
       scale: 1.5,
-      displayWidth: 540,
-      displayHeight: 960,
-      horizontalOffset: 690,
-      verticalOffset: 60,
+      displayWidth: 960,
+      displayHeight: 540,
+      horizontalOffset: 480,
+      verticalOffset: 270,
+    });
+  });
+
+  it("caps the logical aspect and centers the fit inside a fractional wide mount", () => {
+    expectFit(751.125, 300.5, {
+      scale: 300.5 / 360,
+      displayWidth: 640 * (300.5 / 360),
+      displayHeight: 300.5,
+      horizontalOffset: (751.125 - 640 * (300.5 / 360)) / 2,
+      verticalOffset: 0,
     });
   });
 
@@ -73,13 +92,9 @@ describe("calculateAspectFit", () => {
   ])(
     "returns an empty fit for a zero-sized area (%s × %s)",
     (width, height) => {
-      expect(calculateAspectFit(width, height)).toEqual({
-        scale: 0,
-        displayWidth: 0,
-        displayHeight: 0,
-        horizontalOffset: 0,
-        verticalOffset: 0,
-      });
+      expect(
+        calculateAspectFit(width, height, PROTOTYPE_WORLD.view),
+      ).toBeNull();
     },
   );
 
@@ -93,13 +108,9 @@ describe("calculateAspectFit", () => {
   ])(
     "returns an empty fit for invalid dimensions (%s × %s)",
     (width, height) => {
-      expect(calculateAspectFit(width, height)).toEqual({
-        scale: 0,
-        displayWidth: 0,
-        displayHeight: 0,
-        horizontalOffset: 0,
-        verticalOffset: 0,
-      });
+      expect(
+        calculateAspectFit(width, height, PROTOTYPE_WORLD.view),
+      ).toBeNull();
     },
   );
 });

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { INITIAL_UPGRADE_DEFINITIONS } from "../../games/wave-survivor/src/domain/upgrades/index.js";
 import { colors } from "../../common/generated/colors.js";
+import type { GameRenderSnapshot } from "../../games/wave-survivor/src/domain/GamePresentationPort.js";
 import type { RunResult } from "../../games/wave-survivor/src/index.js";
 
 const options = INITIAL_UPGRADE_DEFINITIONS.map(
@@ -114,6 +115,301 @@ async function setVisibility(page: Page, hidden: boolean): Promise<void> {
     document.dispatchEvent(new Event("visibilitychange"));
   }, hidden);
 }
+
+interface RuntimeTrace {
+  readonly frames: number;
+  readonly snapshot: GameRenderSnapshot | null;
+}
+
+async function openTracedRuntime(page: Page): Promise<void> {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
+  // Keep the compiled runtime and real renderer. Observe their private
+  // presentation boundary from this fixture without adding a public debug API.
+  await page.route(/\/dist\/index\.js(?:\?|$)/, (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        export { createGame } from "./createGame.js";
+        import { CanvasGameRenderer } from "./renderer/CanvasGameRenderer.js";
+        const trace = globalThis.waveSurvivorTrace = { frames: 0, snapshot: null };
+        const render = CanvasGameRenderer.prototype.render;
+        CanvasGameRenderer.prototype.render = function (snapshot) {
+          trace.frames += 1;
+          trace.snapshot = snapshot;
+          render.call(this, snapshot);
+        };
+      `,
+    }),
+  );
+  await page.setViewportSize({ width: 1280, height: 980 });
+  await page.goto("/");
+  await expect(page.locator("#game-canvas")).toHaveAttribute(
+    "data-game-state",
+    "idle",
+  );
+}
+
+async function readRuntimeTrace(page: Page): Promise<RuntimeTrace> {
+  return page.evaluate(
+    () =>
+      (globalThis as typeof globalThis & { waveSurvivorTrace: RuntimeTrace })
+        .waveSurvivorTrace,
+  );
+}
+
+async function resizeRuntimeMount(
+  page: Page,
+  width: number,
+  height: number,
+): Promise<void> {
+  await page.locator("#game-viewport").evaluate(
+    (mount, { width, height }) => {
+      Object.assign(mount.style, {
+        width: `${width}px`,
+        height: `${height}px`,
+        aspectRatio: "auto",
+      });
+    },
+    { width, height },
+  );
+}
+
+async function readRuntimeSurface(page: Page) {
+  return page.locator("#game-canvas").evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const mount = canvas.parentElement!.getBoundingClientRect();
+    const fitted = canvas.getBoundingClientRect();
+    const backing = { width: canvas.width, height: canvas.height };
+    return {
+      backing,
+      fitted: {
+        x: fitted.left,
+        y: fitted.top,
+        width: fitted.width,
+        height: fitted.height,
+      },
+      mount: {
+        x: mount.left,
+        y: mount.top,
+        width: mount.width,
+        height: mount.height,
+      },
+    };
+  });
+}
+
+async function canvasCenterColorMatchesPlayer(page: Page): Promise<boolean> {
+  return page.locator("#game-canvas").evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const context = canvas.getContext("2d")!;
+    if (canvas.width === 0 || canvas.height === 0) return false;
+    const pixel = context.getImageData(
+      Math.floor(canvas.width / 2),
+      Math.floor(canvas.height / 2),
+      1,
+      1,
+    ).data;
+    const colorSample = document.createElement("canvas").getContext("2d")!;
+    colorSample.fillStyle = getComputedStyle(canvas).color;
+    colorSample.fillRect(0, 0, 1, 1);
+    const playerColor = colorSample.getImageData(0, 0, 1, 1).data;
+    return pixel.every((channel, index) => channel === playerColor[index]);
+  });
+}
+
+test("real runtime preserves the moving world through landscape resize, pause, replay and destroy", async ({
+  page,
+}, testInfo) => {
+  await openTracedRuntime(page);
+  const canvas = page.locator("#game-canvas");
+  const originalCanvas = await canvas.elementHandle();
+  await resizeRuntimeMount(page, 360, 640);
+  await page.getByRole("button", { name: "Start game" }).click();
+  await expect(canvas).toBeFocused();
+  await page.clock.runFor(640);
+  await page.keyboard.down("ArrowRight");
+  await page.clock.runFor(160);
+  await page.keyboard.up("ArrowRight");
+  const portraitTrace = await readRuntimeTrace(page);
+  expect(portraitTrace.snapshot!.playerX).toBeGreaterThan(180);
+  expect(portraitTrace.snapshot!.enemies.length).toBeGreaterThan(0);
+  expect(await canvasCenterColorMatchesPlayer(page)).toBe(true);
+
+  await resizeRuntimeMount(page, 1000, 450);
+  await expect
+    .poll(async () => (await readRuntimeSurface(page)).fitted.width)
+    .toBeCloseTo(800);
+  const landscape = await readRuntimeSurface(page);
+  expect(landscape.mount).toMatchObject({ width: 1000, height: 450 });
+  expect(landscape.fitted.width).toBeCloseTo(800);
+  expect(landscape.fitted.height).toBeCloseTo(450);
+  expect(landscape.fitted.x - landscape.mount.x).toBeCloseTo(100);
+  expect(landscape.fitted.y).toBeCloseTo(landscape.mount.y);
+  expect(landscape.fitted.x).toBeGreaterThan(0);
+  expect(landscape.fitted.y).toBeGreaterThan(0);
+  expect(await canvasCenterColorMatchesPlayer(page)).toBe(true);
+  expect(await readRuntimeTrace(page)).toEqual(portraitTrace);
+
+  await page.clock.runFor(64);
+  const beforePause = await readRuntimeTrace(page);
+  expect(beforePause.snapshot!.simulationTimeSeconds).toBeGreaterThan(
+    portraitTrace.snapshot!.simulationTimeSeconds,
+  );
+  expect(beforePause.snapshot!.enemies.map(({ id }) => id)).toEqual(
+    portraitTrace.snapshot!.enemies.map(({ id }) => id),
+  );
+  await setVisibility(page, true);
+  await expect(canvas).toHaveAttribute("data-game-state", "paused");
+  await resizeRuntimeMount(page, 0, 0);
+  await expect
+    .poll(async () => (await readRuntimeSurface(page)).backing)
+    .toEqual({ width: 0, height: 0 });
+  await page.clock.runFor(1_000);
+  await resizeRuntimeMount(page, 360, 640);
+  await expect
+    .poll(async () => (await readRuntimeSurface(page)).backing)
+    .toEqual({ width: 360, height: 640 });
+  await expect.poll(() => canvasCenterColorMatchesPlayer(page)).toBe(true);
+  expect(await readRuntimeTrace(page)).toEqual(beforePause);
+
+  await setVisibility(page, false);
+  await expect(canvas).toHaveAttribute("data-game-state", "playing");
+  await page.clock.runFor(64);
+  const resumed = (await readRuntimeTrace(page)).snapshot!;
+  expect(resumed.simulationTimeSeconds).toBeGreaterThan(
+    beforePause.snapshot!.simulationTimeSeconds,
+  );
+  expect(
+    resumed.simulationTimeSeconds - beforePause.snapshot!.simulationTimeSeconds,
+  ).toBeLessThan(0.1);
+  expect(resumed.playerX).toBe(beforePause.snapshot!.playerX);
+  expect(resumed.enemies.map(({ id }) => id)).toEqual(
+    beforePause.snapshot!.enemies.map(({ id }) => id),
+  );
+  expect(
+    await originalCanvas?.evaluate(
+      (node) => node === document.querySelector("#game-canvas"),
+    ),
+  ).toBe(true);
+
+  await resizeRuntimeMount(page, 1000, 450);
+  await expect
+    .poll(async () => (await readRuntimeSurface(page)).fitted.width)
+    .toBeCloseTo(800);
+  await canvas.focus();
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.down("ArrowDown");
+  await page.clock.runFor(8_500);
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.up("ArrowDown");
+  const corner = (await readRuntimeTrace(page)).snapshot!;
+  expect(corner.playerX).toBe(888);
+  expect(corner.playerY).toBe(1028);
+  expect(await canvasCenterColorMatchesPlayer(page)).toBe(true);
+  await canvas.screenshot({
+    path: testInfo.outputPath("landscape-corner.png"),
+  });
+
+  await page.locator("#game-replay").dispatchEvent("click");
+  await page.clock.runFor(64);
+  const replay = (await readRuntimeTrace(page)).snapshot!;
+  expect(replay).toMatchObject({
+    phase: "playing",
+    playerX: 180,
+    playerY: 320,
+    enemies: [],
+    projectiles: [],
+  });
+  expect(replay.simulationTimeSeconds).toBeLessThan(0.1);
+  await expect(canvas).toBeFocused();
+
+  const atDestroy = await readRuntimeTrace(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  const destroyedSurface = (await readRuntimeSurface(page)).backing;
+  await resizeRuntimeMount(page, 360, 640);
+  await page.locator("#game-replay").dispatchEvent("click");
+  await page.clock.runFor(256);
+  expect(await readRuntimeTrace(page)).toEqual(atDestroy);
+  expect((await readRuntimeSurface(page)).backing).toEqual(destroyedSurface);
+});
+
+test.describe("native joystick steering in a fitted landscape mount", () => {
+  test.use({ hasTouch: true, deviceScaleFactor: 3 });
+
+  test("rejects letterbox touches and preserves a held gesture across resize", async ({
+    page,
+    context,
+  }) => {
+    await openTracedRuntime(page);
+    await resizeRuntimeMount(page, 1000, 450);
+    await page.getByRole("button", { name: "Start game" }).tap();
+    await expect
+      .poll(async () => (await readRuntimeSurface(page)).backing)
+      .toEqual({ width: 1600, height: 900 });
+    const { mount, fitted } = await readRuntimeSurface(page);
+    const center = { x: fitted.x + 72, y: fitted.y + fitted.height - 72 };
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: mount.x + 50, y: center.y }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: center.x + 30, y: center.y }],
+    });
+    await page.clock.runFor(192);
+    const idleStick = (await readRuntimeTrace(page)).snapshot!;
+    expect(idleStick.playerX).toBe(180);
+    expect(idleStick.playerY).toBe(320);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [center],
+    });
+    const heldPoint = { x: center.x + 30, y: center.y };
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [heldPoint],
+    });
+    await page.clock.runFor(256);
+    const before = (await readRuntimeTrace(page)).snapshot!;
+    expect(before.playerX).toBeGreaterThan(180);
+    expect(before.playerY).toBe(320);
+    const speed =
+      (before.playerX - idleStick.playerX) /
+      (before.simulationTimeSeconds - idleStick.simulationTimeSeconds);
+
+    await resizeRuntimeMount(page, 1000, 420);
+    await expect
+      .poll(async () => (await readRuntimeSurface(page)).backing.height)
+      .toBe(840);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ ...heldPoint, force: 0.8 }],
+    });
+    await page.clock.runFor(256);
+    const after = (await readRuntimeTrace(page)).snapshot!;
+    expect(after.playerY).toBe(320);
+    expect(
+      (after.playerX - before.playerX) /
+        (after.simulationTimeSeconds - before.simulationTimeSeconds),
+    ).toBeCloseTo(speed);
+
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await page.clock.runFor(96);
+    expect((await readRuntimeTrace(page)).snapshot!.playerX).toBe(
+      after.playerX,
+    );
+  });
+});
 
 test("real runtime stays idle until keyboard Start and only resumes paused gameplay", async ({
   page,

@@ -42,6 +42,8 @@ describe("calculateBackingResolution", () => {
     [360, 0],
     [Number.NaN, 640],
     [360, Number.POSITIVE_INFINITY],
+    [0.2, 1],
+    [Number.MAX_VALUE, 640],
   ])(
     "returns an empty buffer for invalid display dimensions (%s × %s)",
     (displayWidth, displayHeight) => {

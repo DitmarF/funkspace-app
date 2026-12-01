@@ -7,9 +7,18 @@ import type {
   JoystickRenderSnapshot,
   ProjectileRenderSnapshot,
 } from "../domain/GamePresentationPort.js";
-import { ARENA, VISIBLE_ARENA_BOUNDS } from "../domain/arena/index.js";
+import { LEGACY_ENCOUNTER_BOUNDS, type Bounds } from "../domain/arena/Arena.js";
+import {
+  PROTOTYPE_WORLD,
+  type WorldDefinition,
+} from "../domain/arena/WorldDefinition.js";
+import {
+  createCenteredView,
+  worldToView,
+  type LogicalViewSize,
+} from "../domain/arena/WorldView.js";
 import { doesCircleIntersectBounds } from "../domain/geometry/index.js";
-import { calculateAspectFit } from "./AspectFit.js";
+import { calculateAspectFit, type FittedScreenLayout } from "./AspectFit.js";
 import { calculateBackingResolution } from "./BackingResolution.js";
 import {
   calculateEntryWarningGeometry,
@@ -35,6 +44,16 @@ const KILL_COUNT_RIGHT_INSET = 10;
 const KILL_COUNT_TOP_INSET = 10;
 const KILL_COUNT_FONT = "600 12px sans-serif";
 const TERMINAL_LABEL_FONT = "700 32px sans-serif";
+const OUTSIDE_WORLD_TINT_ALPHA = 0.1;
+const WORLD_BORDER_WIDTH = 3;
+const LANDMARK_SPACING = 128;
+const LANDMARK_RADIUS = 4;
+const MAX_LANDMARK_STEPS = 32;
+
+interface ScreenControls {
+  setScreenLayout(layout: FittedScreenLayout | null): void;
+  readPresentationSnapshot(): JoystickRenderSnapshot | null;
+}
 
 function getBrowserDevicePixelRatio(): number {
   return typeof window === "undefined" ? 1 : window.devicePixelRatio;
@@ -51,6 +70,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
   private canvas: HTMLCanvasElement | null;
   private context: CanvasRenderingContext2D | null;
   private destroyed = false;
+  private layout: FittedScreenLayout | null = null;
   private latestSnapshot: GameRenderSnapshot | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private theme: GameTheme | null;
@@ -58,6 +78,8 @@ export class CanvasGameRenderer implements GamePresentationPort {
   constructor(
     options: GameMountOptions,
     devicePixelRatio = getBrowserDevicePixelRatio(),
+    private readonly world: WorldDefinition = PROTOTYPE_WORLD,
+    private readonly screenControls: ScreenControls | null = null,
   ) {
     this.canvas = options.canvas;
     this.context = options.canvas.getContext("2d");
@@ -97,82 +119,195 @@ export class CanvasGameRenderer implements GamePresentationPort {
   ): void {
     if (this.destroyed || !this.canvas || !this.context) return;
 
-    const fit = calculateAspectFit(availableWidth, availableHeight);
+    const layout = calculateAspectFit(
+      availableWidth,
+      availableHeight,
+      this.world.view,
+    );
     const resolution = calculateBackingResolution(
-      fit.displayWidth,
-      fit.displayHeight,
+      layout?.fit.displayWidth ?? 0,
+      layout?.fit.displayHeight ?? 0,
       devicePixelRatio,
     );
+    this.layout =
+      resolution.backingWidth > 0 && resolution.backingHeight > 0
+        ? layout
+        : null;
+    const fit = this.layout?.fit;
 
     this.canvas.style.display = "block";
     this.canvas.style.position = "absolute";
     this.canvas.style.left = "0px";
     this.canvas.style.top = "0px";
-    this.canvas.style.width = `${fit.displayWidth}px`;
-    this.canvas.style.height = `${fit.displayHeight}px`;
+    this.canvas.style.width = `${fit?.displayWidth ?? 0}px`;
+    this.canvas.style.height = `${fit?.displayHeight ?? 0}px`;
     // Layout margins can resize the observed parent and create resize feedback.
     this.canvas.style.margin = "0px";
-    this.canvas.style.transform = `translate(${fit.horizontalOffset}px, ${fit.verticalOffset}px)`;
-    this.canvas.width = resolution.backingWidth;
-    this.canvas.height = resolution.backingHeight;
-
-    if (fit.scale <= 0) return;
-
-    const renderScale = fit.scale * resolution.effectiveDpr;
-    this.context.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+    this.canvas.style.transform = `translate(${fit?.horizontalOffset ?? 0}px, ${fit?.verticalOffset ?? 0}px)`;
+    if (this.canvas.width !== resolution.backingWidth) {
+      this.canvas.width = resolution.backingWidth;
+    }
+    if (this.canvas.height !== resolution.backingHeight) {
+      this.canvas.height = resolution.backingHeight;
+    }
+    this.screenControls?.setScreenLayout(this.layout);
+    if (!this.layout) return;
+    if (this.latestSnapshot && this.screenControls) {
+      this.latestSnapshot = {
+        ...this.latestSnapshot,
+        joystick: this.screenControls.readPresentationSnapshot(),
+      };
+    }
+    const size = this.layout.logicalSize;
+    this.context.setTransform(
+      this.canvas.width / size.width,
+      0,
+      0,
+      this.canvas.height / size.height,
+      0,
+      0,
+    );
     this.drawFrame();
   }
 
   private drawFrame(): void {
-    if (!this.context || !this.theme) return;
+    const context = this.context;
+    const theme = this.theme;
+    const size = this.layout?.logicalSize;
+    if (!context || !theme || !size) return;
 
-    this.context.fillStyle = this.theme.colors.background;
-    this.context.fillRect(0, 0, ARENA.width, ARENA.height);
-
-    this.context.strokeStyle = this.theme.colors.effect;
-    this.context.lineWidth = 1;
-    this.context.strokeRect(0.5, 0.5, ARENA.width - 1, ARENA.height - 1);
-
-    if (!this.latestSnapshot) return;
-
-    this.drawEntryWarnings(this.latestSnapshot);
-    this.drawBossActions(this.latestSnapshot.enemies);
-    this.drawEnemies(this.latestSnapshot.enemies);
-    this.drawBossEntryAnnouncement(this.latestSnapshot);
-
-    this.context.fillStyle = this.theme.colors.player;
-    this.context.beginPath();
-    this.context.arc(
-      this.latestSnapshot.playerX,
-      this.latestSnapshot.playerY,
-      this.latestSnapshot.playerCollisionRadius,
-      0,
-      Math.PI * 2,
+    const snapshot = this.latestSnapshot;
+    const view = createCenteredView(
+      snapshot
+        ? { x: snapshot.playerX, y: snapshot.playerY }
+        : this.world.playerStart,
+      size,
     );
-    this.context.fill();
 
-    if (this.latestSnapshot.isPlayerInvulnerable) {
-      this.drawPlayerInvulnerabilityRing(this.latestSnapshot);
+    context.fillStyle = theme.colors.background;
+    context.fillRect(0, 0, size.width, size.height);
+
+    context.save();
+    try {
+      context.beginPath();
+      context.rect(0, 0, size.width, size.height);
+      context.clip();
+      context.translate(-view.x, -view.y);
+      this.drawWorldGround(context, theme, view);
+      if (snapshot) {
+        this.drawBossActions(snapshot.enemies);
+        this.drawEnemies(snapshot.enemies);
+        context.fillStyle = theme.colors.player;
+        context.beginPath();
+        context.arc(
+          snapshot.playerX,
+          snapshot.playerY,
+          snapshot.playerCollisionRadius,
+          0,
+          Math.PI * 2,
+        );
+        context.fill();
+        if (snapshot.isPlayerInvulnerable) {
+          this.drawPlayerInvulnerabilityRing(snapshot);
+        }
+        this.drawProjectiles(snapshot.projectiles);
+      }
+    } finally {
+      context.restore();
     }
 
-    this.drawProjectiles(this.latestSnapshot.projectiles);
+    if (!snapshot) return;
 
-    if (this.latestSnapshot.joystick) {
-      this.drawJoystick(this.latestSnapshot.joystick);
+    this.drawEntryWarnings(snapshot, view);
+    this.drawBossActionLabels(snapshot.enemies, view);
+    this.drawBossEntryAnnouncement(snapshot, view);
+    if (snapshot.joystick) {
+      this.drawJoystick(snapshot.joystick);
     }
-
-    this.drawHealth(this.latestSnapshot);
-    this.drawKillCount(this.latestSnapshot.killCount);
-
-    if (
-      this.latestSnapshot.phase === "lost" ||
-      this.latestSnapshot.phase === "won"
-    ) {
-      this.drawTerminalState(this.latestSnapshot.phase);
+    this.drawHealth(snapshot);
+    this.drawKillCount(snapshot.killCount, size.width);
+    if (snapshot.phase === "lost" || snapshot.phase === "won") {
+      this.drawTerminalState(snapshot.phase, size);
     }
   }
 
-  private drawEntryWarnings(snapshot: GameRenderSnapshot): void {
+  private drawWorldGround(
+    context: CanvasRenderingContext2D,
+    theme: GameTheme,
+    view: Bounds,
+  ): void {
+    const { x, y, width, height } = this.world.bounds;
+    const right = x + width;
+    const bottom = y + height;
+    if (
+      view.x < x ||
+      view.y < y ||
+      view.x + view.width > right ||
+      view.y + view.height > bottom
+    ) {
+      // Tint the outside and re-cover the legal ground with its normal color.
+      context.fillStyle = theme.colors.effect;
+      context.globalAlpha = OUTSIDE_WORLD_TINT_ALPHA;
+      context.fillRect(view.x, view.y, view.width, view.height);
+      context.globalAlpha = 1;
+      context.fillStyle = theme.colors.background;
+      context.fillRect(x, y, width, height);
+    }
+
+    const spacing = Math.max(
+      LANDMARK_SPACING,
+      width / MAX_LANDMARK_STEPS,
+      height / MAX_LANDMARK_STEPS,
+    );
+    const firstColumn = Math.max(
+      1,
+      Math.ceil((view.x - LANDMARK_RADIUS - x) / spacing),
+    );
+    const firstRow = Math.max(
+      1,
+      Math.ceil((view.y - LANDMARK_RADIUS - y) / spacing),
+    );
+    const lastColumn = Math.floor(
+      (Math.min(
+        right - LANDMARK_RADIUS,
+        view.x + view.width + LANDMARK_RADIUS,
+      ) -
+        x) /
+        spacing,
+    );
+    const lastRow = Math.floor(
+      (Math.min(
+        bottom - LANDMARK_RADIUS,
+        view.y + view.height + LANDMARK_RADIUS,
+      ) -
+        y) /
+        spacing,
+    );
+    context.fillStyle = theme.colors.effect;
+    for (let row = firstRow; row <= lastRow; row += 1) {
+      const markY = y + row * spacing;
+      for (let column = firstColumn; column <= lastColumn; column += 1) {
+        const markX = x + column * spacing;
+        context.fillRect(
+          markX - LANDMARK_RADIUS,
+          markY,
+          LANDMARK_RADIUS * 2 + 1,
+          1,
+        );
+        context.fillRect(
+          markX,
+          markY - LANDMARK_RADIUS,
+          1,
+          LANDMARK_RADIUS * 2 + 1,
+        );
+      }
+    }
+    context.strokeStyle = theme.colors.effect;
+    context.lineWidth = WORLD_BORDER_WIDTH;
+    context.strokeRect(x, y, width, height);
+  }
+
+  private drawEntryWarnings(snapshot: GameRenderSnapshot, view: Bounds): void {
     if (!this.context || !this.theme) return;
 
     for (const enemy of snapshot.enemies) {
@@ -182,7 +317,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
         doesCircleIntersectBounds(
           { x: enemy.x, y: enemy.y },
           enemy.collisionRadius,
-          VISIBLE_ARENA_BOUNDS,
+          LEGACY_ENCOUNTER_BOUNDS,
         )
       ) {
         continue;
@@ -191,31 +326,47 @@ export class CanvasGameRenderer implements GamePresentationPort {
       const warning = calculateEntryWarningGeometry(
         { x: enemy.x, y: enemy.y },
         { x: snapshot.playerX, y: snapshot.playerY },
-        VISIBLE_ARENA_BOUNDS,
+        view,
       );
       if (warning) {
         this.context.fillStyle = this.theme.colors.effect;
-        this.drawEntryWarning(warning);
+        this.drawEntryWarning(warning, view);
+      } else {
+        // A wider or panned view can reveal an entrant before legacy activation.
+        // Keep its warning visible as a hollow marker until the body becomes active.
+        const anchor = worldToView(enemy, view);
+        this.context.strokeStyle = this.theme.colors.effect;
+        this.context.lineWidth = ENEMY_LINE_WIDTH;
+        this.context.beginPath();
+        this.context.arc(
+          anchor.x,
+          anchor.y,
+          enemy.collisionRadius,
+          0,
+          Math.PI * 2,
+        );
+        this.context.stroke();
       }
     }
   }
 
-  private drawEntryWarning(warning: EntryWarningGeometry): void {
+  private drawEntryWarning(warning: EntryWarningGeometry, view: Bounds): void {
     if (!this.context) return;
 
     const isHorizontalEdge =
       warning.edge === "top" || warning.edge === "bottom";
+    const anchor = worldToView(warning, view);
     const anchorX = isHorizontalEdge
       ? Math.max(
           ENTRY_WARNING_HALF_BASE,
-          Math.min(warning.x, ARENA.width - ENTRY_WARNING_HALF_BASE),
+          Math.min(anchor.x, view.width - ENTRY_WARNING_HALF_BASE),
         )
-      : warning.x;
+      : anchor.x;
     const anchorY = isHorizontalEdge
-      ? warning.y
+      ? anchor.y
       : Math.max(
           ENTRY_WARNING_HALF_BASE,
-          Math.min(warning.y, ARENA.height - ENTRY_WARNING_HALF_BASE),
+          Math.min(anchor.y, view.height - ENTRY_WARNING_HALF_BASE),
         );
     const tangentX = -warning.inwardDirectionY;
     const tangentY = warning.inwardDirectionX;
@@ -354,6 +505,18 @@ export class CanvasGameRenderer implements GamePresentationPort {
         }
         context.stroke();
       }
+    }
+  }
+
+  private drawBossActionLabels(
+    enemies: readonly EnemyRenderSnapshot[],
+    view: Bounds,
+  ): void {
+    const context = this.context;
+    if (!context || !this.theme) return;
+    for (const enemy of enemies) {
+      const action = enemy.bossAction;
+      if (enemy.phase !== "active" || !action) continue;
       const label =
         action.phase === "wind-up"
           ? "WIND-UP"
@@ -365,8 +528,12 @@ export class CanvasGameRenderer implements GamePresentationPort {
         action.phase === "wind-up" || action.phase === "recovery"
           ? `${label} ${remaining.toFixed(1)}s`
           : label;
-      const x = Math.max(74, Math.min(ARENA.width - 74, enemy.x));
-      const y = Math.max(72, enemy.y - enemy.collisionRadius - 20);
+      const projected = worldToView(enemy, view);
+      const x = Math.max(74, Math.min(view.width - 74, projected.x));
+      const y = Math.max(
+        72,
+        Math.min(view.height - 18, projected.y - enemy.collisionRadius - 20),
+      );
       context.fillStyle = this.theme.colors.background;
       context.fillRect(x - 72, y - 2, 144, 18);
       context.fillStyle = this.theme.colors.effect;
@@ -378,30 +545,53 @@ export class CanvasGameRenderer implements GamePresentationPort {
   }
 
   /** Static double chevron plus text; actors remain visible above the warning. */
-  private drawBossEntryAnnouncement(snapshot: GameRenderSnapshot): void {
+  private drawBossEntryAnnouncement(
+    snapshot: GameRenderSnapshot,
+    view: Bounds,
+  ): void {
     if (!this.context || !this.theme) return;
     const boss = snapshot.enemies.find(
       (enemy) => enemy.entryWarning === "boss",
     );
     if (!boss) return;
     this.context.fillStyle = this.theme.colors.background;
-    this.context.fillRect(ARENA.width / 2 - 120, 28, 240, 38);
+    this.context.fillRect(view.width / 2 - 120, 28, 240, 38);
+    const warning = calculateEntryWarningGeometry(
+      boss,
+      { x: snapshot.playerX, y: snapshot.playerY },
+      view,
+    );
+    const anchor = worldToView(warning ?? boss, view);
+    const inwardX = warning?.inwardDirectionX ?? 0;
+    const inwardY = warning?.inwardDirectionY ?? 1;
+    const anchorX =
+      inwardX === 0
+        ? Math.max(12, Math.min(view.width - 12, anchor.x))
+        : anchor.x;
+    const anchorY =
+      inwardY === 0
+        ? Math.max(12, Math.min(view.height - 12, anchor.y))
+        : warning
+          ? anchor.y
+          : Math.max(0, anchor.y - 24);
     this.context.strokeStyle = this.theme.colors.effect;
     this.context.lineWidth = 3;
     this.context.beginPath();
-    for (const y of [6, 16]) {
-      this.context.moveTo(boss.x - 12, y);
-      this.context.lineTo(boss.x, y + 8);
-      this.context.lineTo(boss.x + 12, y);
+    for (const inset of [6, 16]) {
+      const x = anchorX + inwardX * inset;
+      const y = anchorY + inwardY * inset;
+      this.context.moveTo(x - inwardY * 12, y + inwardX * 12);
+      this.context.lineTo(x + inwardX * 8, y + inwardY * 8);
+      this.context.lineTo(x + inwardY * 12, y - inwardX * 12);
     }
     this.context.stroke();
     this.context.fillStyle = this.theme.colors.effect;
     this.context.font = "700 16px sans-serif";
     this.context.textAlign = "center";
     this.context.textBaseline = "top";
-    this.context.fillText("BOSS INCOMING", ARENA.width / 2, 30);
+    this.context.fillText("BOSS INCOMING", view.width / 2, 30);
     this.context.font = "600 12px sans-serif";
-    this.context.fillText("Move clear of the top entry", ARENA.width / 2, 49);
+    this.context.fillText("Move clear of the top entry", view.width / 2, 49);
   }
 
   private drawProjectiles(
@@ -440,7 +630,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
     this.context.stroke();
   }
 
-  private drawKillCount(killCount: number): void {
+  private drawKillCount(killCount: number, viewWidth: number): void {
     if (!this.context || !this.theme) return;
 
     this.context.fillStyle = this.theme.colors.effect;
@@ -449,7 +639,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
     this.context.textBaseline = "top";
     this.context.fillText(
       `Kills: ${killCount}`,
-      ARENA.width - KILL_COUNT_RIGHT_INSET,
+      viewWidth - KILL_COUNT_RIGHT_INSET,
       KILL_COUNT_TOP_INSET,
     );
   }
@@ -488,7 +678,10 @@ export class CanvasGameRenderer implements GamePresentationPort {
     );
   }
 
-  private drawTerminalState(outcome: "won" | "lost"): void {
+  private drawTerminalState(
+    outcome: "won" | "lost",
+    size: LogicalViewSize,
+  ): void {
     if (!this.context || !this.theme) return;
 
     this.context.fillStyle = this.theme.colors.effect;
@@ -497,8 +690,8 @@ export class CanvasGameRenderer implements GamePresentationPort {
     this.context.textBaseline = "middle";
     this.context.fillText(
       outcome.toUpperCase(),
-      ARENA.width / 2,
-      ARENA.height / 2,
+      size.width / 2,
+      size.height / 2,
     );
   }
 
@@ -542,15 +735,27 @@ export class CanvasGameRenderer implements GamePresentationPort {
   private resizeToViewport(
     viewport: HTMLElement,
     devicePixelRatio?: number,
+    contentRect?: DOMRectReadOnly,
   ): void {
-    this.resize(viewport.clientWidth, viewport.clientHeight, devicePixelRatio);
+    const { clientWidth, clientHeight } = viewport;
+    // Keep fractional dimensions when the observer's content box is equivalent
+    // to the client's padding box, the containing block for the Canvas.
+    const width =
+      contentRect && Math.round(contentRect.width) === clientWidth
+        ? contentRect.width
+        : clientWidth;
+    const height =
+      contentRect && Math.round(contentRect.height) === clientHeight
+        ? contentRect.height
+        : clientHeight;
+    this.resize(width, height, devicePixelRatio);
   }
 
   private observeResize(target: HTMLElement): void {
     if (typeof ResizeObserver === "undefined") return;
 
-    this.resizeObserver = new ResizeObserver(() => {
-      this.resizeToViewport(target);
+    this.resizeObserver = new ResizeObserver(([entry]) => {
+      this.resizeToViewport(target, undefined, entry?.contentRect);
     });
     this.resizeObserver.observe(target);
   }
@@ -561,6 +766,8 @@ export class CanvasGameRenderer implements GamePresentationPort {
     this.destroyed = true;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.screenControls?.setScreenLayout(null);
+    this.layout = null;
     this.context = null;
     this.canvas = null;
     this.latestSnapshot = null;

@@ -128,6 +128,16 @@ function createHarness() {
   const joystick = new BrowserVirtualJoystickInput(
     surface as unknown as HTMLCanvasElement,
   );
+  joystick.setScreenLayout({
+    logicalSize: { width: 360, height: 640 },
+    fit: {
+      displayWidth: 360,
+      displayHeight: 640,
+      scale: 1,
+      horizontalOffset: 0,
+      verticalOffset: 0,
+    },
+  });
   const composite = new CompositeMovementInput(keyboard, joystick);
   const input = new BrowserInputInterruptionGuard(
     composite,

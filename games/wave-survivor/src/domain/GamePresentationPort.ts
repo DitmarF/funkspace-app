@@ -24,7 +24,7 @@ export interface ProjectileRenderSnapshot {
   readonly collisionRadius: number;
 }
 
-/** Fixed virtual-joystick geometry expressed in logical arena units. */
+/** Virtual-joystick geometry in logical screen units, independent of the camera. */
 export interface JoystickRenderSnapshot {
   readonly active: boolean;
   readonly centerX: number;
@@ -35,7 +35,7 @@ export interface JoystickRenderSnapshot {
   readonly knobRadius: number;
 }
 
-/** Immutable, renderer-facing view of the current session. */
+/** Immutable session view. Actor positions and radii are in world units. */
 export interface GameRenderSnapshot {
   readonly phase: RuntimePhase;
   readonly simulationTimeSeconds: number;

@@ -1,35 +1,42 @@
-import type { MovementInputPort } from "../../domain/MovementInputPort.js";
 import type { JoystickRenderSnapshot } from "../../domain/GamePresentationPort.js";
-import { ARENA } from "../../domain/arena/Arena.js";
+import type { MovementInputPort } from "../../domain/MovementInputPort.js";
 import {
   createMovementIntent,
   ZERO_MOVEMENT_INTENT,
   type MovementIntent,
 } from "../../domain/movement/MovementIntent.js";
+import type { FittedScreenLayout } from "../../renderer/AspectFit.js";
 import { VIRTUAL_JOYSTICK_GEOMETRY } from "./VirtualJoystickConfig.js";
 
-interface ClientJoystickGeometry {
-  readonly centerClientX: number;
-  readonly centerClientY: number;
-  readonly logicalUnitsPerCssPixelX: number;
-  readonly logicalUnitsPerCssPixelY: number;
-  readonly rectLeft: number;
-  readonly rectTop: number;
+interface JoystickLayout {
+  readonly cssScale: number;
+  readonly width: number;
+  readonly height: number;
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly baseRadius: number;
+  readonly knobRadius: number;
+}
+
+interface PointerGesture {
+  readonly pointerId: number;
+  clientX: number;
+  clientY: number;
+  /** Raw displacement measured in joystick radii. */
+  offsetX: number;
+  offsetY: number;
 }
 
 export type VirtualJoystickPresentationSnapshot = JoystickRenderSnapshot;
 
 /** Canvas-owned Pointer Events adapter for one fixed virtual joystick. */
 export class BrowserVirtualJoystickInput implements MovementInputPort {
-  private activePointerId: number | null = null;
-  private destroyed = false;
+  private gesture: PointerGesture | null = null;
   private readonly didModifyTouchAction: boolean;
+  private layout: JoystickLayout | null = null;
   private movementIntent: MovementIntent = ZERO_MOVEMENT_INTENT;
-  private knobOffsetLogicalX = 0;
-  private knobOffsetLogicalY = 0;
   private presentationSnapshot: JoystickRenderSnapshot | null = null;
   private readonly previousTouchAction: string;
-  private resizeObserver: ResizeObserver | null = null;
   private surface: HTMLCanvasElement | null;
 
   constructor(surface: HTMLCanvasElement) {
@@ -49,16 +56,46 @@ export class BrowserVirtualJoystickInput implements MovementInputPort {
       "lostpointercapture",
       this.handleLostPointerCapture,
     );
+  }
+
+  /** Apply the same fitted screen dimensions used for drawing. */
+  setScreenLayout(screen: FittedScreenLayout | null): void {
+    if (!this.surface) return;
+
+    if (!screen) {
+      this.layout = null;
+      this.endGesture(true);
+      return;
+    }
+
+    const { fit, logicalSize } = screen;
+    const { safeInsetCssPixels, baseRadiusCssPixels, knobRadiusCssPixels } =
+      VIRTUAL_JOYSTICK_GEOMETRY;
+    const cssCenterOffset = safeInsetCssPixels + baseRadiusCssPixels;
+    const sizeFactor = Math.min(
+      1,
+      Math.min(fit.displayWidth, fit.displayHeight) / (cssCenterOffset * 2),
+    );
+    const logicalFactor = sizeFactor / fit.scale;
+    const inset = cssCenterOffset * logicalFactor;
+    this.layout = {
+      cssScale: fit.scale,
+      width: logicalSize.width,
+      height: logicalSize.height,
+      centerX: inset,
+      centerY: logicalSize.height - inset,
+      baseRadius: baseRadiusCssPixels * logicalFactor,
+      knobRadius: knobRadiusCssPixels * logicalFactor,
+    };
     this.refreshPresentationSnapshot();
-    this.observeResize(surface);
   }
 
   readMovementIntent(): MovementIntent {
-    return this.destroyed ? ZERO_MOVEMENT_INTENT : this.movementIntent;
+    return this.movementIntent;
   }
 
   readPresentationSnapshot(): VirtualJoystickPresentationSnapshot | null {
-    return this.destroyed ? null : this.presentationSnapshot;
+    return this.presentationSnapshot;
   }
 
   reset(): void {
@@ -66,56 +103,55 @@ export class BrowserVirtualJoystickInput implements MovementInputPort {
   }
 
   destroy(): void {
-    if (this.destroyed) return;
+    const surface = this.surface;
+    if (!surface) return;
 
-    this.destroyed = true;
-    this.reset();
-    this.surface?.removeEventListener("pointerdown", this.handlePointerDown);
-    this.surface?.removeEventListener("pointermove", this.handlePointerMove);
-    this.surface?.removeEventListener("pointerup", this.handlePointerUp);
-    this.surface?.removeEventListener(
-      "pointercancel",
-      this.handlePointerCancel,
-    );
-    this.surface?.removeEventListener(
+    this.layout = null;
+    this.endGesture(true);
+    this.surface = null;
+    surface.removeEventListener("pointerdown", this.handlePointerDown);
+    surface.removeEventListener("pointermove", this.handlePointerMove);
+    surface.removeEventListener("pointerup", this.handlePointerUp);
+    surface.removeEventListener("pointercancel", this.handlePointerCancel);
+    surface.removeEventListener(
       "lostpointercapture",
       this.handleLostPointerCapture,
     );
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
 
-    if (this.surface && this.didModifyTouchAction) {
-      this.surface.style.touchAction = this.previousTouchAction;
+    if (this.didModifyTouchAction) {
+      surface.style.touchAction = this.previousTouchAction;
     }
-
-    this.presentationSnapshot = null;
-    this.surface = null;
   }
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
+    const { surface, layout } = this;
     if (
-      this.destroyed ||
-      this.activePointerId !== null ||
+      !surface ||
+      !layout ||
+      this.gesture ||
       !event.isPrimary ||
-      event.button !== 0 ||
-      !Number.isFinite(event.clientX) ||
-      !Number.isFinite(event.clientY)
+      event.button !== 0
     ) {
       return;
     }
 
-    const geometry = this.readClientGeometry();
-    const surface = this.surface;
-    if (!geometry || !surface) return;
-
-    const displacementX = event.clientX - geometry.centerClientX;
-    const displacementY = event.clientY - geometry.centerClientY;
+    const { clientX, clientY } = event;
+    const rect = surface.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
     if (
-      Math.hypot(displacementX, displacementY) >
-      VIRTUAL_JOYSTICK_GEOMETRY.baseRadiusCssPixels
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !(x >= 0 && x < rect.width && y >= 0 && y < rect.height)
     ) {
       return;
     }
+
+    const offsetX =
+      ((x / rect.width) * layout.width - layout.centerX) / layout.baseRadius;
+    const offsetY =
+      ((y / rect.height) * layout.height - layout.centerY) / layout.baseRadius;
+    if (Math.hypot(offsetX, offsetY) > 1) return;
 
     try {
       surface.setPointerCapture(event.pointerId);
@@ -124,98 +160,80 @@ export class BrowserVirtualJoystickInput implements MovementInputPort {
     }
 
     event.preventDefault();
-    this.activePointerId = event.pointerId;
-    this.updateGesture(event.clientX, event.clientY, geometry);
+    this.gesture = {
+      pointerId: event.pointerId,
+      clientX,
+      clientY,
+      offsetX,
+      offsetY,
+    };
+    this.updateMovement(offsetX, offsetY);
   };
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
-    if (this.destroyed || event.pointerId !== this.activePointerId) return;
+    const { gesture, layout } = this;
+    if (!gesture || !layout || event.pointerId !== gesture.pointerId) return;
 
     event.preventDefault();
-    this.updateGesture(event.clientX, event.clientY);
+    const { clientX, clientY } = event;
+    if (clientX === gesture.clientX && clientY === gesture.clientY) return;
+
+    // Keep an active drag relative to its last pointer position when the
+    // fitted box moves or changes size underneath it.
+    const cssRadius = layout.baseRadius * layout.cssScale;
+    const offsetX = gesture.offsetX + (clientX - gesture.clientX) / cssRadius;
+    const offsetY = gesture.offsetY + (clientY - gesture.clientY) / cssRadius;
+    if (!Number.isFinite(Math.hypot(offsetX, offsetY))) {
+      this.endGesture(true);
+      return;
+    }
+
+    gesture.clientX = clientX;
+    gesture.clientY = clientY;
+    gesture.offsetX = offsetX;
+    gesture.offsetY = offsetY;
+    this.updateMovement(offsetX, offsetY);
   };
 
   private readonly handlePointerUp = (event: PointerEvent): void => {
-    if (this.destroyed || event.pointerId !== this.activePointerId) return;
+    if (event.pointerId !== this.gesture?.pointerId) return;
 
     event.preventDefault();
     this.endGesture(true);
   };
 
-  private readonly handlePointerCancel = (event: PointerEvent): void => {
-    if (this.destroyed || event.pointerId !== this.activePointerId) return;
-
-    event.preventDefault();
-    this.endGesture(true);
-  };
+  private readonly handlePointerCancel = this.handlePointerUp;
 
   private readonly handleLostPointerCapture = (event: PointerEvent): void => {
-    if (this.destroyed || event.pointerId !== this.activePointerId) return;
+    if (event.pointerId !== this.gesture?.pointerId) return;
 
     this.endGesture(false);
   };
 
-  private updateGesture(
-    clientX: number,
-    clientY: number,
-    geometry = this.readClientGeometry(),
-  ): void {
-    if (!geometry || !Number.isFinite(clientX) || !Number.isFinite(clientY)) {
-      this.setNeutralGesture();
-      this.presentationSnapshot = null;
-      return;
-    }
-
-    const displacementX =
-      (clientX - geometry.centerClientX) * geometry.logicalUnitsPerCssPixelX;
-    const displacementY =
-      (clientY - geometry.centerClientY) * geometry.logicalUnitsPerCssPixelY;
-    const distance = Math.hypot(displacementX, displacementY);
-    if (!Number.isFinite(distance) || distance === 0) {
-      this.setNeutralGesture();
-      this.updatePresentationSnapshot(geometry);
-      return;
-    }
-
-    const logicalRadiusScale = Math.min(
-      geometry.logicalUnitsPerCssPixelX,
-      geometry.logicalUnitsPerCssPixelY,
-    );
-    const baseRadius =
-      VIRTUAL_JOYSTICK_GEOMETRY.baseRadiusCssPixels * logicalRadiusScale;
-    const clampedDistance = Math.min(distance, baseRadius);
-    const directionX = displacementX / distance;
-    const directionY = displacementY / distance;
-    this.knobOffsetLogicalX = directionX * clampedDistance;
-    this.knobOffsetLogicalY = directionY * clampedDistance;
-
-    const deadZoneRadius = baseRadius * VIRTUAL_JOYSTICK_GEOMETRY.deadZoneRatio;
-    if (distance <= deadZoneRadius) {
+  private updateMovement(x: number, y: number): void {
+    const distance = Math.hypot(x, y);
+    const deadZone = VIRTUAL_JOYSTICK_GEOMETRY.deadZoneRatio;
+    if (distance <= deadZone) {
       this.movementIntent = ZERO_MOVEMENT_INTENT;
-      this.updatePresentationSnapshot(geometry);
-      return;
+    } else {
+      const strength = Math.min(1, (distance - deadZone) / (1 - deadZone));
+      this.movementIntent = createMovementIntent(
+        (x / distance) * strength,
+        (y / distance) * strength,
+      );
     }
-
-    const analogMagnitude = Math.min(
-      1,
-      (distance - deadZoneRadius) / (baseRadius - deadZoneRadius),
-    );
-    this.movementIntent = createMovementIntent(
-      directionX * analogMagnitude,
-      directionY * analogMagnitude,
-    );
-    this.updatePresentationSnapshot(geometry);
+    this.refreshPresentationSnapshot();
   }
 
   private endGesture(releaseCapture: boolean): void {
-    const pointerId = this.activePointerId;
-    this.activePointerId = null;
-    this.setNeutralGesture();
+    const pointerId = this.gesture?.pointerId;
+    this.gesture = null;
+    this.movementIntent = ZERO_MOVEMENT_INTENT;
     this.refreshPresentationSnapshot();
 
     if (
       releaseCapture &&
-      pointerId !== null &&
+      pointerId !== undefined &&
       this.surface?.hasPointerCapture(pointerId)
     ) {
       try {
@@ -226,95 +244,25 @@ export class BrowserVirtualJoystickInput implements MovementInputPort {
     }
   }
 
-  private setNeutralGesture(): void {
-    this.movementIntent = ZERO_MOVEMENT_INTENT;
-    this.knobOffsetLogicalX = 0;
-    this.knobOffsetLogicalY = 0;
-  }
+  private refreshPresentationSnapshot(): void {
+    const { layout, gesture } = this;
+    if (!layout) {
+      this.presentationSnapshot = null;
+      return;
+    }
 
-  private updatePresentationSnapshot(geometry: ClientJoystickGeometry): void {
-    const logicalRadiusScale = Math.min(
-      geometry.logicalUnitsPerCssPixelX,
-      geometry.logicalUnitsPerCssPixelY,
-    );
-    const centerX =
-      (geometry.centerClientX - geometry.rectLeft) *
-      geometry.logicalUnitsPerCssPixelX;
-    const centerY =
-      (geometry.centerClientY - geometry.rectTop) *
-      geometry.logicalUnitsPerCssPixelY;
-
+    const offsetX = gesture?.offsetX ?? 0;
+    const offsetY = gesture?.offsetY ?? 0;
+    const divisor = Math.max(1, Math.hypot(offsetX, offsetY));
+    const { centerX, centerY, baseRadius, knobRadius } = layout;
     this.presentationSnapshot = {
-      active: this.activePointerId !== null,
+      active: gesture !== null,
       centerX,
       centerY,
-      baseRadius:
-        VIRTUAL_JOYSTICK_GEOMETRY.baseRadiusCssPixels * logicalRadiusScale,
-      knobX: centerX + this.knobOffsetLogicalX,
-      knobY: centerY + this.knobOffsetLogicalY,
-      knobRadius:
-        VIRTUAL_JOYSTICK_GEOMETRY.knobRadiusCssPixels * logicalRadiusScale,
-    };
-  }
-
-  private refreshPresentationSnapshot(): void {
-    if (this.destroyed) return;
-
-    const geometry = this.readClientGeometry();
-    if (geometry) {
-      this.updatePresentationSnapshot(geometry);
-    } else {
-      this.presentationSnapshot = null;
-    }
-  }
-
-  private observeResize(surface: HTMLCanvasElement): void {
-    if (typeof ResizeObserver === "undefined") return;
-
-    this.resizeObserver = new ResizeObserver(() => {
-      this.refreshPresentationSnapshot();
-    });
-    this.resizeObserver.observe(surface);
-  }
-
-  private readClientGeometry(): ClientJoystickGeometry | null {
-    if (!this.surface) return null;
-
-    const rect = this.surface.getBoundingClientRect();
-    if (
-      !Number.isFinite(rect.left) ||
-      !Number.isFinite(rect.top) ||
-      !Number.isFinite(rect.width) ||
-      !Number.isFinite(rect.height) ||
-      rect.width <= 0 ||
-      rect.height <= 0
-    ) {
-      return null;
-    }
-
-    const centerOffset =
-      VIRTUAL_JOYSTICK_GEOMETRY.safeInsetCssPixels +
-      VIRTUAL_JOYSTICK_GEOMETRY.baseRadiusCssPixels;
-    const centerClientX = rect.left + centerOffset;
-    const centerClientY = rect.top + rect.height - centerOffset;
-    const logicalUnitsPerCssPixelX = ARENA.width / rect.width;
-    const logicalUnitsPerCssPixelY = ARENA.height / rect.height;
-    if (
-      !Number.isFinite(centerClientX) ||
-      !Number.isFinite(centerClientY) ||
-      !Number.isFinite(logicalUnitsPerCssPixelX) ||
-      !Number.isFinite(logicalUnitsPerCssPixelY)
-    ) {
-      return null;
-    }
-
-    return {
-      centerClientX,
-      centerClientY,
-      logicalUnitsPerCssPixelX,
-      logicalUnitsPerCssPixelY,
-      rectLeft: rect.left,
-      rectTop: rect.top,
+      baseRadius,
+      knobX: centerX + (offsetX / divisor) * baseRadius,
+      knobY: centerY + (offsetY / divisor) * baseRadius,
+      knobRadius,
     };
   }
 }

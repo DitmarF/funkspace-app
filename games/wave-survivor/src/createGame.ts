@@ -29,9 +29,11 @@ const UPGRADE_RANDOM_SEED_SALT = 0x79b9_f123;
  * use, but portfolio hosts provide them when embedding the game.
  */
 export function createGame(options?: GameMountOptions): GameController {
-  const presentation = options ? new CanvasGameRenderer(options) : null;
   const joystickInput = options
     ? new BrowserVirtualJoystickInput(options.canvas)
+    : null;
+  const presentation = options
+    ? new CanvasGameRenderer(options, undefined, PROTOTYPE_WORLD, joystickInput)
     : null;
   const deviceInput =
     options && joystickInput

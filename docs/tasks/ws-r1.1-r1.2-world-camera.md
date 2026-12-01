@@ -2,7 +2,7 @@
 
 ## Task metadata
 
-- **Status:** R1.1 geometry complete. R1.2 and the combined playable checkpoint are pending.
+- **Status:** R1.1–R1.2 playable slice accepted after browser and phone playtesting. Follow-up remains in R1.3–R1.5.
 - **Task group or epic:** [WS-R1](../features/wave-survivor-delivery-plan.md#ws-r1-build-the-larger-world-and-centered-camera).
 - **Owner:** Dimi owns product acceptance and physical-device observations. The implementing agent owns the code, automated measurements and evidence.
 - **Last updated:** 2026-12-01.
@@ -143,3 +143,45 @@ Automated geometry tests cover invalid configurations, all edges and corners, an
 #### Remaining risks or follow-up work
 
 The Canvas still displays the original arena, and player movement can leave that visible rectangle until R1.2 applies the camera. R1.2 owns the mounted resize, draw, and input evidence and the six-check combined checkpoint above. The geometry evidence is automated. MacBook and Xperia playability observations are pending. R1.3 and R1.4 own adoption of the larger world for encounters.
+
+### R1.2 first playable checkpoint
+
+#### Files changed
+
+- `createGame.ts` supplies the R1.1 world definition and connects Canvas sizing to the browser joystick.
+- `renderer/{AspectFit,BackingResolution,CanvasGameRenderer}.ts` calculate the fitted view and rounded backing scale, and draw the world and screen passes. `domain/GamePresentationPort.ts` identifies the snapshot coordinate spaces.
+- `infrastructure/input/BrowserVirtualJoystickInput.ts` uses the shared fit and rebases captured movement. Renderer, fit, backing, input and application fixtures cover the new geometry and lifecycle. `e2e/wave-survivor/demo.spec.ts` adds real-runtime continuity and native Chromium touch tests.
+
+#### Main decisions
+
+The mount's ResizeObserver sends the renderer one updated fit. The browser resolves its measured aspect through the R1.1 view definition, fits uniformly with the 1.5 CSS scale cap, and computes each drawing scale from the actual rounded backing dimensions. DPR falls back to 1 and caps at 2. A collapsed buffer skips painting and releases joystick capture. Restore redraws the cached pose and refreshed screen layout even while paused.
+
+The Canvas clips and translates the world pass around the current player. Static crosses are anchored to the ground. A stroke and a themed tint distinguish the legal boundary and inert outside scenery. Actors, projectiles and charge geometry share the world transform. HUD, labels, warnings and joystick use the restored screen transform. Offscreen entry warnings project onto the visible edge. A hollow cue marks a normal entrant revealed before legacy activation.
+
+Joystick drawing and hit-testing share the fitted layout. Activation reads the Canvas client rectangle and rejects the letterbox. Captured motion uses pointer deltas, preserving steering without a synthetic jump when the fit changes. The observer, capture and frame loop retain the existing mount lifecycle.
+
+#### Validation performed
+
+Tested the R1.2 diff based on `8ffd943965dcef422fdf049668096e03bb1df188` on macOS with Node 22.22.0, pnpm 10.30.3 and Chromium 140.0.7339.186 (revision 1193). All six commands above passed in the isolated checkout. The game suite passed 978 tests across 60 files. Standalone Playwright passed 20 tests with a fresh evidence directory and loopback-only server. [Commands and results](/Users/dimi/.codex/.chatgpt-projects/g-p-6a8710cd7ee88191854df38f76499083/artifacts/ws-r1.1-r1.2-2026-12-01.SSOg6c/automated-results.jsonl)
+
+Automated Chromium measured the actual landscape mount at 1,000 × 450 CSS pixels and the fitted Canvas at 800 × 450, with 100 CSS pixels of letterbox on either side. The player reached (888, 1028) and remained at canvas center. The same Canvas and attempt retained clock, pose and live enemy identities through play resize, simulated visibility pause, zero-size collapse, and restore. Replay and pagehide verified fresh state and teardown. A native Chromium touch fixture at DPR 3 measured 1,600 × 900 backing pixels, rejected a letterbox touch, and preserved steering through a resize to a 1,000 × 420 mount.
+
+The landscape fixture screenshot showed landmarks, a readable legal corner and inert backdrop with the HUD and joystick anchored to the screen. The compiled production preview also passed keyboard Start and a center-to-top-left-corner trace in Chromium dark mode with reduced motion. The portrait mount and fitted Canvas measured 425.25 × 756 CSS pixels with 850 × 1,512 backing pixels at emulated DPR 2. Both screenshots are agent observations of software fixtures. [Landscape capture](/Users/dimi/.codex/.chatgpt-projects/g-p-6a8710cd7ee88191854df38f76499083/artifacts/ws-r1.1-r1.2-2026-12-01.SSOg6c/demo-browser/playwright-results/demo-real-runtime-preserve-711e2-ze-pause-replay-and-destroy/landscape-corner.png) · [Production preview capture](/Users/dimi/.codex/.chatgpt-projects/g-p-6a8710cd7ee88191854df38f76499083/artifacts/ws-r1.1-r1.2-2026-12-01.SSOg6c/production-corner.png)
+
+Dimi reported playing the current build in a desktop browser and on a phone on 2026-12-01. The slice played well apart from shots that sometimes went unseen while kills continued, charger attacks that sometimes pointed away, and the narrow desktop frame. Controlled checks separately reproduced a close-range kill on the firing tick, immediate projectile cleanup beyond the legacy region, and a charger aiming inward from the old wall. R1.3 owns projectile targeting and lifetime, R1.4 owns charger behavior, and R1.5 owns normal desktop sizing and detailed device measurements.
+
+#### Remaining risks or follow-up work
+
+R1.3 inherits fixed `LEGACY_ENCOUNTER_BOUNDS` for spawn sampling and activation, legacy expanded cleanup regions, and the current nearest-target query. It owns logical awareness, fair world entry, targeting reach, and lifetime independent of visibility. R1.4 still owns charger migration and distant encounters. The standalone shell keeps its portrait-shaped mount for this slice. Its normal landscape layout belongs to R1.5.
+
+Device versions, fitted dimensions, DPR, and text settings for Dimi's playtest were not recorded. From the FunkSpace workspace root, preview the production build with:
+
+```bash
+pnpm -F @funkspace/wave-survivor demo:build
+pnpm -F @funkspace/wave-survivor demo:preview --host 127.0.0.1 --port 4173 --strictPort
+```
+
+Open `http://127.0.0.1:4173` on the MacBook. For the Xperia on the same Wi-Fi, restart the preview command with the Mac's Wi-Fi IPv4 address as `--host`. Open that address on port 4173 in Chrome.
+
+1. **MacBook.** Start, steer with the keyboard from center to an edge and corner, then resize and switch tabs and return. Check moving landmarks, a centered player, a clear boundary, fixed HUD and continued play. After a result, Replay should restore the starting pose.
+2. **Xperia.** Record Chrome version, fitted rect, DPR and text setting. Start and steer to an edge with touch. Rotate while steering, release, and confirm the stick stays reachable and movement stops. Background and return during the fight. Repeat with larger text and record touch reach, edge readability and any visible hitch.

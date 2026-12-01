@@ -24,11 +24,13 @@ export function calculateBackingResolution(
       ? Math.min(devicePixelRatio, MAX_DEVICE_PIXEL_RATIO)
       : DEFAULT_DEVICE_PIXEL_RATIO;
 
+  const backingWidth = Math.round(displayWidth * effectiveDpr);
+  const backingHeight = Math.round(displayHeight * effectiveDpr);
   if (
-    !Number.isFinite(displayWidth) ||
-    !Number.isFinite(displayHeight) ||
-    displayWidth <= 0 ||
-    displayHeight <= 0
+    !Number.isFinite(backingWidth) ||
+    !Number.isFinite(backingHeight) ||
+    backingWidth <= 0 ||
+    backingHeight <= 0
   ) {
     return Object.freeze({
       effectiveDpr,
@@ -39,7 +41,7 @@ export function calculateBackingResolution(
 
   return Object.freeze({
     effectiveDpr,
-    backingWidth: Math.round(displayWidth * effectiveDpr),
-    backingHeight: Math.round(displayHeight * effectiveDpr),
+    backingWidth,
+    backingHeight,
   });
 }

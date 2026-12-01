@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GameTheme } from "../GameTheme.js";
 import { GameControllerImpl } from "../application/GameControllerImpl.js";
 import { GameRuntimeSession } from "../application/GameRuntimeSession.js";
-import type { GameRenderSnapshot } from "../domain/GamePresentationPort.js";
+import type {
+  GameRenderSnapshot,
+  JoystickRenderSnapshot,
+} from "../domain/GamePresentationPort.js";
+import { PROTOTYPE_WORLD } from "../domain/arena/WorldDefinition.js";
+import { calculateLogicalViewSize } from "../domain/arena/WorldView.js";
 import { createInitialRuntimeState } from "../domain/state/RuntimeState.js";
 import {
   createChargerBossState,
@@ -10,6 +15,7 @@ import {
 } from "../domain/enemies/ChargerBoss.js";
 import { ZeroMovementInput } from "../infrastructure/input/ZeroMovementInput.js";
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
+import type { FittedScreenLayout } from "./AspectFit.js";
 import { CanvasGameRenderer } from "./CanvasGameRenderer.js";
 
 const initialTheme: GameTheme = {
@@ -66,8 +72,8 @@ class ResizeObserverMock {
   emit(width: number, height: number): void {
     if (this.target) {
       Object.defineProperties(this.target, {
-        clientHeight: { configurable: true, value: height },
-        clientWidth: { configurable: true, value: width },
+        clientHeight: { configurable: true, value: Math.round(height) },
+        clientWidth: { configurable: true, value: Math.round(width) },
       });
     }
     this.callback(
@@ -94,6 +100,7 @@ function createCanvas(displayWidth: number, displayHeight: number) {
   const context = {
     arc: vi.fn(),
     beginPath: vi.fn(),
+    clip: vi.fn(),
     closePath: vi.fn(),
     fill: vi.fn(),
     fillRect: vi.fn(),
@@ -122,11 +129,15 @@ function createCanvas(displayWidth: number, displayHeight: number) {
     },
     lineTo: vi.fn(),
     moveTo: vi.fn(),
+    rect: vi.fn(),
+    restore: vi.fn(),
+    save: vi.fn(),
     setTransform: vi.fn(),
     stroke: vi.fn(),
     strokeRect: vi.fn(),
     textAlign: "start",
     textBaseline: "alphabetic",
+    translate: vi.fn(),
     get strokeStyle() {
       return strokeStyle;
     },
@@ -358,16 +369,18 @@ describe("CanvasGameRenderer", () => {
     expect(canvas.width).toBe(780);
     expect(canvas.height).toBe(1387);
     expect(context.setTransform).toHaveBeenCalledWith(
-      2 * (390 / 360),
+      780 / 360,
       0,
       0,
-      2 * (390 / 360),
+      1387 / 640,
       0,
       0,
     );
     expect(fillStyles).toEqual([
       initialTheme.colors.background,
+      initialTheme.colors.effect,
       initialTheme.colors.background,
+      initialTheme.colors.effect,
       initialTheme.colors.player,
       initialTheme.colors.effect,
       initialTheme.colors.player,
@@ -376,8 +389,8 @@ describe("CanvasGameRenderer", () => {
     expect(context.fillRect).toHaveBeenCalledWith(0, 0, 360, 640);
     expect(context.strokeStyle).toBe(initialTheme.colors.effect);
     expect(context.lineWidth).toBe(1);
-    expect(context.strokeRect).toHaveBeenCalledWith(0.5, 0.5, 359, 639);
-    expect(context.beginPath).toHaveBeenCalledTimes(3);
+    expect(context.strokeRect).toHaveBeenCalledWith(-540, -400, 1440, 1440);
+    expect(context.beginPath).toHaveBeenCalledTimes(5);
     expect(context.arc).toHaveBeenNthCalledWith(
       1,
       180,
@@ -409,6 +422,76 @@ describe("CanvasGameRenderer", () => {
     );
 
     expect(context.arc).toHaveBeenLastCalledWith(247, 193, 9, 0, Math.PI * 2);
+  });
+
+  it("translates stable landmarks and actors together before restoring the fixed HUD", () => {
+    const { canvas, container, context } = createCanvas(360, 640);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+
+    for (const playerX of [180, 218]) {
+      vi.clearAllMocks();
+      renderer.render(createRenderSnapshot({ playerX, killCount: 7 }));
+
+      expect(context.rect).toHaveBeenCalledWith(0, 0, 360, 640);
+      expect(context.clip).toHaveBeenCalledOnce();
+      expect(context.translate).toHaveBeenCalledWith(-(playerX - 180), -0);
+      expect(context.fillRect).toHaveBeenCalledWith(96, 112, 9, 1);
+      expect(context.arc).toHaveBeenNthCalledWith(
+        1,
+        playerX,
+        320,
+        12,
+        0,
+        Math.PI * 2,
+      );
+      expect(context.arc).toHaveBeenNthCalledWith(
+        2,
+        72,
+        568,
+        52,
+        0,
+        Math.PI * 2,
+      );
+      expect(context.fillText).toHaveBeenCalledWith("Kills: 7", 350, 10);
+      const restoreOrder = vi.mocked(context.restore).mock
+        .invocationCallOrder[0]!;
+      const [playerDraw, joystickDraw] = vi.mocked(context.arc).mock
+        .invocationCallOrder;
+      expect(playerDraw).toBeLessThan(restoreOrder);
+      expect(joystickDraw).toBeGreaterThan(restoreOrder);
+      expect(
+        vi.mocked(context.fillText).mock.invocationCallOrder[0],
+      ).toBeGreaterThan(restoreOrder);
+    }
+  });
+
+  it("shows a readable legal corner and inert outside backdrop with the player centered", () => {
+    const { canvas, container, context, globalAlphas } = createCanvas(360, 640);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+    renderer.render(
+      createRenderSnapshot({ playerX: -528, playerY: -388, joystick: null }),
+    );
+
+    expect(context.translate).toHaveBeenLastCalledWith(708, 708);
+    expect(context.fillRect).toHaveBeenCalledWith(-708, -708, 360, 640);
+    expect(context.fillRect).toHaveBeenCalledWith(-540, -400, 1440, 1440);
+    expect(context.strokeRect).toHaveBeenCalledWith(-540, -400, 1440, 1440);
+    expect(context.arc).toHaveBeenCalledExactlyOnceWith(
+      -528,
+      -388,
+      12,
+      0,
+      Math.PI * 2,
+    );
+    expect(globalAlphas).toEqual([0.1, 1]);
   });
 
   it("draws a static effect-colored ring while the player is invulnerable", () => {
@@ -517,10 +600,11 @@ describe("CanvasGameRenderer", () => {
       );
       renderer.resize(240, 320, 2);
       renderer.setTheme(initialTheme);
+      const size = calculateLogicalViewSize(PROTOTYPE_WORLD.view, 240 / 320);
       expect(context.fillText).toHaveBeenLastCalledWith(
         outcome.toUpperCase(),
-        180,
-        320,
+        size.width / 2,
+        size.height / 2,
       );
       renderer.destroy();
     },
@@ -593,6 +677,43 @@ describe("CanvasGameRenderer", () => {
     expect(context.stroke).not.toHaveBeenCalled();
     expect(context.arc).toHaveBeenCalledOnce();
     expect(context.fill).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a visible entrant marked before its legacy activation", () => {
+    const { canvas, container, context } = createCanvas(360, 640);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+    renderer.render(
+      createRenderSnapshot({
+        playerY: -100,
+        enemies: [
+          { id: 1, phase: "entering", x: 180, y: -66, collisionRadius: 12 },
+        ],
+        joystick: null,
+      }),
+    );
+
+    expect(context.arc).toHaveBeenNthCalledWith(
+      1,
+      180,
+      -100,
+      12,
+      0,
+      Math.PI * 2,
+    );
+    expect(context.arc).toHaveBeenNthCalledWith(
+      2,
+      180,
+      354,
+      12,
+      0,
+      Math.PI * 2,
+    );
+    expect(context.stroke).toHaveBeenCalledOnce();
+    expect(context.fill).toHaveBeenCalledOnce();
   });
 
   it("draws a partially entered active enemy as a diamond without a warning", () => {
@@ -720,12 +841,12 @@ describe("CanvasGameRenderer", () => {
       3,
     );
 
-    expect(Number.parseFloat(canvas.style.width)).toBe(540);
-    expect(Number.parseFloat(canvas.style.height)).toBe(960);
+    expect(Number.parseFloat(canvas.style.width)).toBe(960);
+    expect(Number.parseFloat(canvas.style.height)).toBe(540);
     expect(canvas.style.margin).toBe("0px");
-    expect(canvas.style.transform).toBe("translate(690px, 60px)");
-    expect(canvas.width).toBe(1080);
-    expect(canvas.height).toBe(1920);
+    expect(canvas.style.transform).toBe("translate(480px, 270px)");
+    expect(canvas.width).toBe(1920);
+    expect(canvas.height).toBe(1080);
     expect(context.setTransform).toHaveBeenCalledWith(3, 0, 0, 3, 0, 0);
 
     renderer.destroy();
@@ -757,8 +878,9 @@ describe("CanvasGameRenderer", () => {
     renderer.setTheme(replacementTheme);
 
     expect(renderer.currentTheme).toBe(replacementTheme);
-    expect(fillStyles.slice(-4)).toEqual([
+    expect(fillStyles.slice(-5)).toEqual([
       "replacement-background",
+      "replacement-effect",
       "replacement-player",
       "replacement-player",
       "replacement-effect",
@@ -810,10 +932,11 @@ describe("CanvasGameRenderer", () => {
 
     renderer.setTheme(replacementTheme);
 
-    expect(fillStyles.slice(-5)).toEqual([
+    expect(fillStyles.slice(-6)).toEqual([
       "replacement-background",
       "replacement-effect",
       "replacement-player",
+      "replacement-effect",
       "replacement-player",
       "replacement-effect",
     ]);
@@ -849,14 +972,15 @@ describe("CanvasGameRenderer", () => {
 
     renderer.resize(1920, 1080, 2);
 
-    expect(canvas.style.width).toBe("540px");
-    expect(canvas.style.height).toBe("960px");
+    expect(canvas.style.width).toBe("960px");
+    expect(canvas.style.height).toBe("540px");
     expect(canvas.style.margin).toBe("0px");
-    expect(canvas.style.transform).toBe("translate(690px, 60px)");
-    expect(canvas.width).toBe(1080);
-    expect(canvas.height).toBe(1920);
+    expect(canvas.style.transform).toBe("translate(480px, 270px)");
+    expect(canvas.width).toBe(1920);
+    expect(canvas.height).toBe(1080);
     expect(context.setTransform).toHaveBeenLastCalledWith(3, 0, 0, 3, 0, 0);
-    expect(context.fillRect).toHaveBeenCalledWith(0, 0, 360, 640);
+    expect(context.fillRect).toHaveBeenCalledWith(0, 0, 640, 360);
+    expect(context.translate).toHaveBeenLastCalledWith(229, -267);
     expect(context.moveTo).toHaveBeenLastCalledWith(91, 438);
     expect(context.arc).toHaveBeenLastCalledWith(91, 447, 12, 0, Math.PI * 2);
   });
@@ -889,24 +1013,31 @@ describe("CanvasGameRenderer", () => {
 
     observer.emit(600, 800);
 
-    expect(canvas.style.width).toBe("450px");
-    expect(canvas.style.height).toBe("800px");
+    expect(Number.parseFloat(canvas.style.width)).toBeCloseTo(600);
+    expect(Number.parseFloat(canvas.style.height)).toBeCloseTo(800);
     expect(canvas.style.margin).toBe("0px");
-    expect(canvas.style.transform).toBe("translate(75px, 0px)");
-    expect(canvas.width).toBe(900);
+    expect(canvas.width).toBe(1200);
     expect(canvas.height).toBe(1600);
-    expect(context.setTransform).toHaveBeenLastCalledWith(2.5, 0, 0, 2.5, 0, 0);
+    const tablet = calculateLogicalViewSize(PROTOTYPE_WORLD.view, 600 / 800);
+    expect(context.setTransform).toHaveBeenLastCalledWith(
+      1200 / tablet.width,
+      0,
+      0,
+      1600 / tablet.height,
+      0,
+      0,
+    );
 
     observer.emit(1920, 1080);
 
-    expect(canvas.style.width).toBe("540px");
-    expect(canvas.style.height).toBe("960px");
+    expect(canvas.style.width).toBe("960px");
+    expect(canvas.style.height).toBe("540px");
     expect(canvas.style.margin).toBe("0px");
-    expect(canvas.style.transform).toBe("translate(690px, 60px)");
-    expect(canvas.width).toBe(1080);
-    expect(canvas.height).toBe(1920);
+    expect(canvas.style.transform).toBe("translate(480px, 270px)");
+    expect(canvas.width).toBe(1920);
+    expect(canvas.height).toBe(1080);
     expect(context.setTransform).toHaveBeenLastCalledWith(3, 0, 0, 3, 0, 0);
-    expect(context.fillRect).toHaveBeenCalledWith(0, 0, 360, 640);
+    expect(context.fillRect).toHaveBeenCalledWith(0, 0, 640, 360);
     expect(context.arc).toHaveBeenLastCalledWith(129, 411, 12, 0, Math.PI * 2);
     expect(renderer.mountedCanvas).toBe(canvas);
     expect(renderer.currentTheme).toBe(initialTheme);
@@ -919,6 +1050,102 @@ describe("CanvasGameRenderer", () => {
     expect(observer.disconnect).toHaveBeenCalledOnce();
     expect(context.fillRect).toHaveBeenCalledTimes(drawsBeforeDestroy);
   });
+
+  it.each([1, 2, 3])(
+    "repaints the cached paused pose and fitted joystick after collapse at DPR %s",
+    (devicePixelRatio) => {
+      vi.stubGlobal("ResizeObserver", ResizeObserverMock);
+      vi.stubGlobal("window", { devicePixelRatio });
+      const { canvas, container, context } = createCanvas(360, 640);
+      let joystick: JoystickRenderSnapshot | null = null;
+      const controls = {
+        setScreenLayout: vi.fn((layout: FittedScreenLayout | null) => {
+          if (!layout) {
+            joystick = null;
+            return;
+          }
+          const centerX = 72 / layout.fit.scale;
+          const centerY = layout.logicalSize.height - centerX;
+          joystick = {
+            active: false,
+            centerX,
+            centerY,
+            baseRadius: 52 / layout.fit.scale,
+            knobX: centerX,
+            knobY: centerY,
+            knobRadius: 22 / layout.fit.scale,
+          };
+        }),
+        readPresentationSnapshot: () => joystick,
+      };
+      const renderer = new CanvasGameRenderer(
+        { canvas, viewport: container, theme: initialTheme },
+        devicePixelRatio,
+        PROTOTYPE_WORLD,
+        controls,
+      );
+      const observer = resizeObservers[0]!;
+      const snapshot = createRenderSnapshot({
+        phase: "paused",
+        simulationTimeSeconds: 2,
+        playerX: 220,
+        playerY: 400,
+        joystick,
+      });
+      renderer.render(snapshot);
+      observer.emit(0, 0);
+
+      expect(controls.setScreenLayout).toHaveBeenLastCalledWith(null);
+      expect(canvas.width).toBe(0);
+      expect(canvas.height).toBe(0);
+      vi.clearAllMocks();
+      renderer.render(snapshot);
+      renderer.setTheme(initialTheme);
+      expect(context.fillRect).not.toHaveBeenCalled();
+
+      observer.emit(751.125, 300.5);
+
+      const refreshed = controls.readPresentationSnapshot()!;
+      expect(Number.parseFloat(canvas.style.width)).toBeCloseTo(
+        640 * (300.5 / 360),
+      );
+      expect(Number.parseFloat(canvas.style.height)).toBeCloseTo(300.5);
+      expect(canvas.width).toBe(
+        Math.round(640 * (300.5 / 360) * Math.min(devicePixelRatio, 2)),
+      );
+      expect(canvas.height).toBe(
+        Math.round(300.5 * Math.min(devicePixelRatio, 2)),
+      );
+      expect(context.setTransform).toHaveBeenCalledExactlyOnceWith(
+        canvas.width / 640,
+        0,
+        0,
+        canvas.height / 360,
+        0,
+        0,
+      );
+      expect(context.translate).toHaveBeenCalledExactlyOnceWith(100, -220);
+      expect(context.arc).toHaveBeenNthCalledWith(
+        1,
+        220,
+        400,
+        12,
+        0,
+        Math.PI * 2,
+      );
+      expect(context.arc).toHaveBeenNthCalledWith(
+        2,
+        refreshed.centerX,
+        refreshed.centerY,
+        refreshed.baseRadius,
+        0,
+        Math.PI * 2,
+      );
+
+      renderer.destroy();
+      expect(controls.setScreenLayout).toHaveBeenLastCalledWith(null);
+    },
+  );
 
   it("reuses its Canvas and observer across repeated session restarts", () => {
     vi.stubGlobal("ResizeObserver", ResizeObserverMock);

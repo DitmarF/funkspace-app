@@ -1,8 +1,12 @@
-import { ARENA } from "../domain/arena/index.js";
+import {
+  calculateLogicalViewSize,
+  type LogicalViewDefinition,
+  type LogicalViewSize,
+} from "../domain/arena/WorldView.js";
 
 const MAX_DISPLAY_SCALE = 1.5;
 
-/** Centered display measurements for the fixed logical arena. */
+/** Centered CSS display measurements for a logical view. */
 export interface AspectFit {
   readonly scale: number;
   readonly displayWidth: number;
@@ -11,46 +15,47 @@ export interface AspectFit {
   readonly verticalOffset: number;
 }
 
-const EMPTY_ASPECT_FIT: Readonly<AspectFit> = Object.freeze({
-  scale: 0,
-  displayWidth: 0,
-  displayHeight: 0,
-  horizontalOffset: 0,
-  verticalOffset: 0,
-});
+export interface FittedScreenLayout {
+  readonly logicalSize: LogicalViewSize;
+  readonly fit: AspectFit;
+}
 
 /**
- * Fit the logical arena inside an available display area without stretching.
- *
- * Invalid or empty display areas produce a zeroed result so callers can skip
- * rendering until valid measurements are available.
+ * Derive a logical view from the mount aspect and fit it uniformly in CSS.
  */
 export function calculateAspectFit(
   availableWidth: number,
   availableHeight: number,
-): Readonly<AspectFit> {
+  definition: LogicalViewDefinition,
+): FittedScreenLayout | null {
+  const aspect = availableWidth / availableHeight;
   if (
-    !Number.isFinite(availableWidth) ||
-    !Number.isFinite(availableHeight) ||
+    !Number.isFinite(aspect) ||
+    aspect <= 0 ||
     availableWidth <= 0 ||
     availableHeight <= 0
   ) {
-    return EMPTY_ASPECT_FIT;
+    return null;
   }
 
+  const logicalSize = calculateLogicalViewSize(definition, aspect);
   const scale = Math.min(
-    availableWidth / ARENA.width,
-    availableHeight / ARENA.height,
+    availableWidth / logicalSize.width,
+    availableHeight / logicalSize.height,
     MAX_DISPLAY_SCALE,
   );
-  const displayWidth = ARENA.width * scale;
-  const displayHeight = ARENA.height * scale;
+  if (scale <= 0) return null;
 
-  return Object.freeze({
-    scale,
-    displayWidth,
-    displayHeight,
-    horizontalOffset: (availableWidth - displayWidth) / 2,
-    verticalOffset: (availableHeight - displayHeight) / 2,
-  });
+  const displayWidth = logicalSize.width * scale;
+  const displayHeight = logicalSize.height * scale;
+  return {
+    logicalSize,
+    fit: {
+      scale,
+      displayWidth,
+      displayHeight,
+      horizontalOffset: Math.max(0, (availableWidth - displayWidth) / 2),
+      verticalOffset: Math.max(0, (availableHeight - displayHeight) / 2),
+    },
+  };
 }
