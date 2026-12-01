@@ -7,4 +7,9 @@ export interface GameStatusSnapshot {
   readonly currentHealth: number;
   readonly maximumHealth: number;
   readonly killCount: number;
+  readonly gunAmmo: {
+    readonly rounds: number;
+    readonly capacity: number;
+    readonly isReloading: boolean;
+  };
 }

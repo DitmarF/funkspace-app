@@ -30,7 +30,8 @@ async function openDemo(
           let waveNumber = ${exhausted || boss ? 4 : 1};
           const options = ${JSON.stringify(options)};
           const status = () => onStatusChange({ phase, waveNumber,
-            currentHealth: 3, maximumHealth: 3, killCount: 4 });
+            currentHealth: 3, maximumHealth: 3, killCount: 4,
+            gunAmmo: { rounds: 10, capacity: 10, isReloading: false } });
           status();
           canvas.addEventListener("test-result", ({ detail }) => {
             phase = detail.outcome;

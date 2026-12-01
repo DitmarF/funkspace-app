@@ -26,6 +26,10 @@ import {
   getBossActionTelegraph,
 } from "../domain/enemies/ChargerBoss.js";
 import { doesBossSweepContactPlayer } from "../domain/combat/BossContactSweep.js";
+import {
+  advanceMagazineReload,
+  spendMagazineRound,
+} from "../domain/combat/MagazineState.js";
 import type { LogicalPosition } from "../domain/geometry/index.js";
 import {
   advanceBossEntry,
@@ -327,6 +331,11 @@ export class GameRuntimeSession {
     );
     this.activateEnteringEnemies(awareness, nextSimulationTimeSeconds);
     this.removeInvalidEscapedOrExpiredEnemies(nextSimulationTimeSeconds);
+    this.state.gunMagazine = advanceMagazineReload(
+      this.state.gunMagazine,
+      GUN_DEFINITION,
+      nextSimulationTimeSeconds,
+    );
     this.emitGunProjectileIfReady(awareness, nextSimulationTimeSeconds);
     finalBossDefeated =
       this.updateProjectiles(deltaSeconds, nextSimulationTimeSeconds) ||
@@ -657,6 +666,8 @@ export class GameRuntimeSession {
     simulationTimeSeconds: number,
   ): void {
     if (
+      this.state.selectedWeapon !== GUN_DEFINITION.kind ||
+      this.state.gunMagazine.rounds === 0 ||
       !Number.isFinite(this.state.nextAttackAtSeconds) ||
       this.state.nextAttackAtSeconds < 0 ||
       simulationTimeSeconds < this.state.nextAttackAtSeconds
@@ -680,6 +691,13 @@ export class GameRuntimeSession {
       );
     if (!Number.isFinite(nextAttackAtSeconds)) return;
 
+    const spentMagazine = spendMagazineRound(
+      this.state.gunMagazine,
+      GUN_DEFINITION,
+      simulationTimeSeconds,
+    );
+    if (!spentMagazine) return;
+
     this.state.projectiles.push(
       createProjectileState(
         this.state.nextProjectileId,
@@ -689,6 +707,7 @@ export class GameRuntimeSession {
       ),
     );
     this.state.nextProjectileId += 1;
+    this.state.gunMagazine = spentMagazine;
     this.state.nextAttackAtSeconds = nextAttackAtSeconds;
   }
 
@@ -918,13 +937,17 @@ export class GameRuntimeSession {
       this.state.player.maximumHealth,
       this.state.upgrades,
     );
+    const { rounds, reloadAtSeconds } = this.state.gunMagazine;
+    const isReloading = reloadAtSeconds !== null;
     const previous = this.lastStatusSnapshot;
     if (
       previous?.phase === this.state.phase &&
       previous.waveNumber === this.currentEncounterNumber &&
       previous.currentHealth === this.state.player.currentHealth &&
       previous.maximumHealth === maximumHealth &&
-      previous.killCount === this.state.killCount
+      previous.killCount === this.state.killCount &&
+      previous.gunAmmo.rounds === rounds &&
+      previous.gunAmmo.isReloading === isReloading
     ) {
       return;
     }
@@ -935,6 +958,11 @@ export class GameRuntimeSession {
       currentHealth: this.state.player.currentHealth,
       maximumHealth,
       killCount: this.state.killCount,
+      gunAmmo: Object.freeze({
+        rounds,
+        capacity: GUN_DEFINITION.magazineCapacity,
+        isReloading,
+      }),
     });
     this.lastStatusSnapshot = snapshot;
     this.onStatusChange(snapshot);

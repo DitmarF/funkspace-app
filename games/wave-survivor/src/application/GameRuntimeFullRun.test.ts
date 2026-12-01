@@ -20,7 +20,7 @@ import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
 const MAX_STEPS = 9000; // Safety bound (150 simulated seconds), not a completion timer.
-type Script = "circle-at-boss" | "stationary" | "rectangle";
+type Script = "circle" | "stationary" | "rectangle";
 type BossStage = "entering" | "wind-up" | "charge" | "recovery";
 
 /** Read-only inspection, following existing internal session tests; never exposed to hosts. */
@@ -154,14 +154,20 @@ function fixture(
       expect(session.chooseUpgrade(upgrade), diagnostic()).toBe(true);
     }
     expect(session.phase, diagnostic()).toBe("playing");
-    // Stand still for normal waves. At boss entry rotate the input by 1 radian/s.
-    // This is an open-loop script: it neither reads nor changes enemy positions.
-    const bossSeconds = (steps - (bossStartedAtStep ?? steps)) * STEP;
-    input.intent =
-      script === "circle-at-boss" && bossStartedAtStep !== null
-        ? createMovementIntent(Math.cos(bossSeconds), Math.sin(bossSeconds))
-        : ZERO_MOVEMENT_INTENT;
+    // Circle through the last normal wave to make room during reloads. At boss
+    // entry use the original 1 radian/s turn. The script ignores enemy positions.
     const state = inspect(session);
+    const finalNormalWave =
+      state.waveSchedule?.currentWaveNumber ===
+      PROVISIONAL_RUN_DEFINITION.normalWaves.length;
+    const circleAngle =
+      bossStartedAtStep === null
+        ? (state.simulationTimeSeconds - encounterStarted) * 0.6
+        : (steps - bossStartedAtStep) * STEP;
+    input.intent =
+      script === "circle" && (finalNormalWave || bossStartedAtStep !== null)
+        ? createMovementIntent(Math.cos(circleAngle), Math.sin(circleAngle))
+        : ZERO_MOVEMENT_INTENT;
     if (script === "rectangle") {
       const target = route[waypoint]!;
       const x = target.x - state.player.position.x;
@@ -257,10 +263,12 @@ function assertCompletion(
   const { session, events, notifications, diagnostic } = harness;
   const state = inspect(session);
   const normalCount = PROVISIONAL_RUN_DEFINITION.normalWaves.length;
+  const waveReached = outcome === "won" ? normalCount + 1 : 4;
+  const normalWavesCleared = waveReached - 1;
   const expectedEvents: string[] = [];
-  for (let wave = 1; wave <= normalCount; wave += 1)
+  for (let wave = 1; wave <= normalWavesCleared; wave += 1)
     expectedEvents.push(`start:${wave}`, `clear:${wave}`, `choice:${wave}`);
-  expectedEvents.push(`start:${normalCount + 1}`, `finish:${outcome}`);
+  expectedEvents.push(`start:${waveReached}`, `finish:${outcome}`);
   expect(
     events.map((event) => {
       switch (event.type) {
@@ -282,9 +290,10 @@ function assertCompletion(
       total + wave.groups.reduce((count, group) => count + group.count, 0),
     0,
   );
-  expect(state.killCount).toBe(normalEnemies + Number(outcome === "won"));
+  const expectedKills = outcome === "won" ? normalEnemies + 1 : 27;
+  expect(state.killCount).toBe(expectedKills);
   const boss = state.enemies.find((enemy) => enemy.kind === "charger");
-  expect(boss?.phase).toBe(outcome === "won" ? "dying" : "active");
+  expect(boss?.phase).toBe(outcome === "won" ? "dying" : undefined);
   expect(state.player.currentHealth).toBeLessThanOrEqual(
     getEffectiveMaximumHealth(state.player.maximumHealth, state.upgrades),
   );
@@ -302,14 +311,12 @@ function assertCompletion(
       : 0;
   expect(session.result).toEqual({
     outcome,
-    waveReached: normalCount + 1,
+    waveReached,
     elapsedSeconds: state.simulationTimeSeconds,
     score:
-      normalEnemies * SCORE_WEIGHTS.perEnemyDefeated +
-      normalCount * SCORE_WEIGHTS.perNormalWaveCleared +
-      (outcome === "won"
-        ? SCORE_WEIGHTS.perEnemyDefeated + SCORE_WEIGHTS.victory
-        : 0) +
+      expectedKills * SCORE_WEIGHTS.perEnemyDefeated +
+      normalWavesCleared * SCORE_WEIGHTS.perNormalWaveCleared +
+      (outcome === "won" ? SCORE_WEIGHTS.victory : 0) +
       healthBonus,
   });
   const event = events.at(-1);
@@ -411,7 +418,7 @@ describe("production full runs without state injection", () => {
   });
 
   it.each([
-    ["circle-at-boss", "won"],
+    ["circle", "won"],
     ["stationary", "lost"],
   ] as const)(
     "%s earns %s and replays identically to a fresh run",
@@ -452,7 +459,7 @@ describe("production full runs without state injection", () => {
       it.each(["resume", "restart", "destroy"] as const)(
         "pause then %s",
         (action) => {
-          const harness = fixture("circle-at-boss");
+          const harness = fixture("circle");
           try {
             harness.begin();
             harness.reach(stage);

@@ -2,6 +2,14 @@ import {
   PROTOTYPE_WORLD,
   type WorldDefinition,
 } from "../arena/WorldDefinition.js";
+import {
+  createMagazineState,
+  type MagazineState,
+} from "../combat/MagazineState.js";
+import {
+  GUN_DEFINITION,
+  type WeaponDefinition,
+} from "../combat/WeaponDefinition.js";
 import type { EnemyState } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
 import {
@@ -69,6 +77,8 @@ export interface RuntimeState {
   bossEntryPending: boolean;
   projectiles: ProjectileState[];
   nextProjectileId: number;
+  selectedWeapon: WeaponDefinition["kind"];
+  gunMagazine: MagazineState;
   nextAttackAtSeconds: number;
   killCount: number;
 }
@@ -102,6 +112,8 @@ export function createInitialRuntimeState(
     bossEntryPending: false,
     projectiles: [],
     nextProjectileId: 1,
+    selectedWeapon: GUN_DEFINITION.kind,
+    gunMagazine: createMagazineState(GUN_DEFINITION),
     nextAttackAtSeconds: 0,
     killCount: 0,
   };

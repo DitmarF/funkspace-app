@@ -400,6 +400,7 @@ describe("GameRuntimeSession phase transitions", () => {
       currentHealth: 3,
       maximumHealth: 8,
       killCount: 1,
+      gunAmmo: { rounds: 10, capacity: 10, isReloading: false },
     });
     expect(events.mock.calls.map(([event]) => event.type)).toEqual([
       "wave-started",

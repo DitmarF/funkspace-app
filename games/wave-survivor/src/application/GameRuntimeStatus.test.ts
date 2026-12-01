@@ -13,6 +13,8 @@ import { ZeroMovementInput } from "../infrastructure/input/ZeroMovementInput.js"
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
+const FULL_GUN_AMMO = { rounds: 10, capacity: 10, isReloading: false };
+
 function addActiveEnemyAtPlayer(state: RuntimeState): void {
   const enemy = createBasicEnemyState(state.nextEnemyId, state.player.position);
   enemy.phase = "active";
@@ -51,8 +53,10 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 0,
+      gunAmmo: FULL_GUN_AMMO,
     });
     expect(Object.isFrozen(statuses[0])).toBe(true);
+    expect(Object.isFrozen(statuses[0]?.gunAmmo)).toBe(true);
   });
 
   it("does not emit again while all status values are unchanged", () => {
@@ -82,6 +86,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 2,
       maximumHealth: 3,
       killCount: 0,
+      gunAmmo: FULL_GUN_AMMO,
     });
   });
 
@@ -101,11 +106,14 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 1,
+      gunAmmo: FULL_GUN_AMMO,
     });
   });
 
-  it("represents finite-wave phases through the shared status type", () => {
+  it("preserves a paused reload across the between-wave upgrade", () => {
     const { onStatusChange, session, state, statuses } = createStatusHarness();
+    const reloading = { rounds: 0, reloadAtSeconds: 2 };
+    state.gunMagazine = reloading;
     session.start();
     onStatusChange.mockClear();
     statuses.length = 0;
@@ -114,6 +122,7 @@ describe("GameRuntimeSession discrete status", () => {
 
     session.fixedUpdate(0.01);
     expect(session.phase).toBe("choosing-upgrade");
+    session.fixedUpdate(10);
     expect(session.chooseUpgrade(session.pendingUpgradeOptionIds[0]!)).toBe(
       true,
     );
@@ -123,6 +132,11 @@ describe("GameRuntimeSession discrete status", () => {
       "playing",
     ]);
     expect(statuses.map((status) => status.waveNumber)).toEqual([1, 2]);
+    expect(statuses.map((status) => status.gunAmmo)).toEqual([
+      { rounds: 0, capacity: 10, isReloading: true },
+      { rounds: 0, capacity: 10, isReloading: true },
+    ]);
+    expect(state.gunMagazine).toBe(reloading);
     expect(statuses.every(Object.isFrozen)).toBe(true);
   });
 
@@ -144,6 +158,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 0,
       maximumHealth: 3,
       killCount: 0,
+      gunAmmo: FULL_GUN_AMMO,
     });
 
     session.restart();
@@ -155,6 +170,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 0,
+      gunAmmo: FULL_GUN_AMMO,
     });
   });
 

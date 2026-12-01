@@ -1,20 +1,34 @@
 import { describe, expect, it } from "vitest";
 import type { GameEvent } from "../GameEvent.js";
-import { createInitialRuntimeState } from "../domain/state/index.js";
+import {
+  createMovementIntent,
+  ZERO_MOVEMENT_INTENT,
+  type MovementIntent,
+} from "../domain/movement/index.js";
+import {
+  createInitialRuntimeState,
+  type RuntimeState,
+} from "../domain/state/index.js";
 import {
   countEnemiesOccupyingWaveCapacity,
   PROVISIONAL_RUN_DEFINITION,
 } from "../domain/waves/index.js";
-import { ZeroMovementInput } from "../infrastructure/input/ZeroMovementInput.js";
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
-function createHarness() {
+function createHarness(
+  readMovement: (state: RuntimeState) => MovementIntent = () =>
+    ZERO_MOVEMENT_INTENT,
+) {
   const state = createInitialRuntimeState();
   const events: GameEvent[] = [];
   const session = new GameRuntimeSession(
     state,
-    new ZeroMovementInput(),
+    {
+      readMovementIntent: () => readMovement(state),
+      reset: () => {},
+      destroy: () => {},
+    },
     null,
     new SeededRandomSource(1),
     new SeededRandomSource(2),
@@ -27,8 +41,14 @@ function createHarness() {
 }
 
 describe("provisional normal-run integration", () => {
-  it("enforces the configured caps and records four stationary-player wave clears", () => {
-    const { state, events, session } = createHarness();
+  it("enforces the configured caps and clears four waves by steering through wave four", () => {
+    let startedAt = 0;
+    const { state, events, session } = createHarness((state) => {
+      if (state.waveSchedule?.currentWaveNumber !== 4)
+        return ZERO_MOVEMENT_INTENT;
+      const angle = (state.simulationTimeSeconds - startedAt) * 0.6;
+      return createMovementIntent(Math.cos(angle), Math.sin(angle));
+    });
     const clearSeconds: number[] = [];
 
     for (
@@ -36,7 +56,7 @@ describe("provisional normal-run integration", () => {
       waveIndex < PROVISIONAL_RUN_DEFINITION.normalWaves.length;
       waveIndex += 1
     ) {
-      const startedAt = state.simulationTimeSeconds;
+      startedAt = state.simulationTimeSeconds;
       // Safety bound for the test, never a gameplay completion timer.
       // Real spawns/combat, unmodified health, no injected kills or queue skips.
       for (
@@ -64,11 +84,11 @@ describe("provisional normal-run integration", () => {
     }
 
     expect(clearSeconds.map((seconds) => Number(seconds.toFixed(2)))).toEqual([
-      6.95, 8.58, 10.48, 11.88,
+      6.95, 8.58, 10.48, 15.12,
     ]);
     expect(session.phase).toBe("choosing-upgrade");
     expect(state.waveSchedule!.currentWaveNumber).toBe(4);
-    expect(state.simulationTimeSeconds).toBeCloseTo(37.9, 5);
+    expect(state.simulationTimeSeconds).toBeCloseTo(2468 / 60, 5);
     expect(state.killCount).toBe(28);
     expect(state.player.currentHealth).toBe(2);
     expect(

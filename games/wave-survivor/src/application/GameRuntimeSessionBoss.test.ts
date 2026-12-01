@@ -370,11 +370,11 @@ describe("active charger session fixtures", () => {
           bounds.y + bounds.height - radius,
         );
       }
-      // The shifted world and readable wind-up govern the deterministic route.
+      // The route includes range, charger wind-up and magazine downtime.
       const expected = {
-        "rapid-fire": { seconds: 38.37, health: 3 },
+        "rapid-fire": { seconds: 39.7, health: 3 },
         "swift-movement": { seconds: 53.55, health: 2 },
-        vitality: { seconds: 42.68, health: 7 },
+        vitality: { seconds: 44.42, health: 7 },
       }[upgrade];
       expect(state.simulationTimeSeconds).toBeCloseTo(expected.seconds, 2);
       expect(state.player.currentHealth).toBe(expected.health);

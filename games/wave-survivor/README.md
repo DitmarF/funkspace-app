@@ -27,6 +27,9 @@ The automatic gun acquires the nearest visible, damageable enemy within 800
 world units, using the lower enemy ID for ties. A fired shot keeps its launch
 direction through camera movement and travels up to 800 world units. The final
 step stops at that distance and tests contact there before the shot expires.
+The gun starts each attempt with 10 rounds. The tenth shot starts a two-second
+automatic reload from unlimited reserve. Reload uses simulation time, which
+stops while paused or choosing an upgrade. Replay starts with a full magazine.
 
 ## Current status and integration
 
@@ -327,18 +330,22 @@ Gate 2 remains separate from that task acceptance.
 
 ## WS-6.11 deterministic production full runs
 
-`src/application/GameRuntimeFullRun.test.ts` uses production configuration/combat,
-spawn seed **1**, upgrade seed **2**, and the production fixed step (currently
-1/60 second). Both scripts stand still during normal waves and select **Rapid
-Fire** from each actual offer. From boss entry, the winning script rotates
-movement intent `(cos(t), sin(t))` at one radian per simulation second; the losing
-script stays still and dies from real contact. No runtime state is injected.
+`src/application/GameRuntimeFullRun.test.ts` uses production combat, spawn seed
+**1**, upgrade seed **2**, and the production fixed step (currently 1/60 second).
+The WS-6.11 winning script stood still through four normal waves, selected
+**Rapid Fire** from each offer, then rotated its movement intent at one radian
+per simulation second starting at boss entry. The loss script stayed still.
+
+With the WS-R2.2 magazine, the win script also circles in wave 4. It won at
+81.97 simulation seconds with 29 kills and 2 health. The stationary script lost
+in wave 4 at 38.68 simulation seconds with 27 kills. Both use production inputs
+and seeded offers.
 
 Each run is bounded by **9000 gameplay steps** (currently 150 simulated seconds),
 with progress/health/enemy diagnostics on failure. This is not a completion timer
-or pacing target. Tests assert ordered events, four legal upgrades then one boss,
-score/progress/time, frozen results, unchanged terminal state and fresh/replay
-equivalence. Compact samples replace stored tuning snapshots. Twelve companion
+or pacing target. Tests assert ordered events, score/progress/time, frozen
+results, unchanged terminal state and fresh/replay equivalence. The winning
+run takes four legal upgrades and defeats the boss. Twelve companion
 cases naturally reach entry/wind-up/charge/recovery, pause, then resume, restart
 or destroy, checking clocks, warnings and cleanup.
 
@@ -457,10 +464,11 @@ independently sized viewport boundary, and resolved `GameTheme` values through
 `GameMountOptions`; theme changes are forwarded with `setTheme()`.
 
 Hosts may also supply `onStatusChange`. It receives immutable snapshots with
-only `phase`, `waveNumber`, `currentHealth`, `maximumHealth`, and `killCount`.
-The callback receives the initial idle state, then runs only when one of those
-discrete values changes. Per-frame positions and entity state remain private to
-the game and Canvas renderer.
+`phase`, `waveNumber`, `currentHealth`, `maximumHealth`, `killCount`, and
+`gunAmmo` (`rounds`, `capacity`, and `isReloading`). The callback receives the
+initial idle state and then runs when a published value changes. The final shot
+publishes zero rounds and active reload together. Per-frame positions and
+entity state remain private to the game and Canvas renderer.
 
 A published `wave-cleared` status with no subsequent upgrade request is the
 temporary exhausted-upgrade endpoint. Hosts should offer `restart()` here.
