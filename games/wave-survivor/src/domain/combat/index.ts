@@ -1,8 +1,13 @@
 export {
-  BASIC_ATTACK_DEFINITION,
-  createBasicAttackDefinition,
-} from "./BasicAttackDefinition.js";
-export type { BasicAttackDefinition } from "./BasicAttackDefinition.js";
+  createWeaponDefinition,
+  GUN_DEFINITION,
+  KNIFE_DEFINITION,
+  SHOTGUN_DEFINITION,
+} from "./WeaponDefinition.js";
+export type {
+  FirearmDefinition,
+  WeaponDefinition,
+} from "./WeaponDefinition.js";
 export { findNearestTargetableEnemy } from "./NearestEnemyTarget.js";
 export {
   isPlayerInvulnerable,

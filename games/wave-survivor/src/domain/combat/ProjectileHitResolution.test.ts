@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GUN_DEFINITION } from "../combat/index.js";
 import {
   createBasicEnemyState,
   type EnemyPhase,
@@ -6,7 +7,7 @@ import {
 } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
 import {
-  createBasicProjectileState,
+  createProjectileState,
   type ProjectileState,
 } from "../projectiles/index.js";
 import { resolveProjectileHit } from "./ProjectileHitResolution.js";
@@ -26,11 +27,11 @@ function createProjectile(
   id = 1,
   position: Readonly<LogicalPosition> = { x: 0, y: 0 },
 ): ProjectileState {
-  return createBasicProjectileState(
+  return createProjectileState(
     id,
     position,
     { x: position.x + 1, y: position.y },
-    0,
+    GUN_DEFINITION,
   );
 }
 

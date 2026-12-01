@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GUN_DEFINITION } from "../domain/combat/index.js";
 import type { MovementInputPort } from "../domain/MovementInputPort.js";
 import type { RandomSource } from "../domain/RandomSource.js";
 import { createBasicEnemyState } from "../domain/enemies/index.js";
@@ -7,7 +8,7 @@ import {
   createMovementIntent,
   type MovementIntent,
 } from "../domain/movement/index.js";
-import { createBasicProjectileState } from "../domain/projectiles/index.js";
+import { createProjectileState } from "../domain/projectiles/index.js";
 import {
   createInitialRuntimeState,
   type RuntimeState,
@@ -218,11 +219,11 @@ describe("GameRuntimeSession phase transitions", () => {
     dyingEnemy.removeAtSimulationSeconds = 20;
     state.enemies.push(dyingEnemy);
     state.projectiles.push(
-      createBasicProjectileState(
+      createProjectileState(
         8,
         state.player.position,
         { x: 300, y: 260 },
-        state.simulationTimeSeconds,
+        GUN_DEFINITION,
       ),
     );
     const session = new GameRuntimeSession(
@@ -362,11 +363,11 @@ describe("GameRuntimeSession phase transitions", () => {
     enemy.phase = "active";
     state.enemies.push(enemy);
     state.projectiles.push(
-      createBasicProjectileState(
+      createProjectileState(
         1,
         state.player.position,
         { x: 200, y: 320 },
-        0,
+        GUN_DEFINITION,
       ),
     );
     state.nextAttackAtSeconds = 100;

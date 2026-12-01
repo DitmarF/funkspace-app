@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GUN_DEFINITION } from "../domain/combat/index.js";
 import type { GameEvent } from "../GameEvent.js";
 import type { GameStatusSnapshot } from "../GameStatusSnapshot.js";
 import type { GameRenderSnapshot } from "../domain/GamePresentationPort.js";
@@ -27,7 +28,7 @@ import {
   createWaveScheduleProgress,
   PROVISIONAL_RUN_DEFINITION,
 } from "../domain/waves/index.js";
-import { createBasicProjectileState } from "../domain/projectiles/index.js";
+import { createProjectileState } from "../domain/projectiles/index.js";
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
@@ -95,11 +96,11 @@ describe("finite boss entry", () => {
     state.player.currentHealth = 2;
     state.enemies = [createBasicEnemyState(10, state.player.position)];
     state.projectiles = [
-      createBasicProjectileState(
+      createProjectileState(
         1,
         state.player.position,
         { x: 100, y: 200 },
-        40,
+        GUN_DEFINITION,
       ),
     ];
     state.nextEnemyId = 11;

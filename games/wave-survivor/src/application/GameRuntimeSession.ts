@@ -33,8 +33,8 @@ import {
   findBossEntryLane,
 } from "../domain/enemies/BossEntry.js";
 import {
-  BASIC_ATTACK_DEFINITION,
   findNearestTargetableEnemy,
+  GUN_DEFINITION,
   isPlayerInvulnerable,
   resolvePlayerContactDamage,
   resolveProjectileHit,
@@ -52,10 +52,10 @@ import {
 import { calculateNextPlayerPosition } from "../domain/movement/PlayerMovement.js";
 import { ZERO_MOVEMENT_INTENT } from "../domain/movement/index.js";
 import {
-  createBasicProjectileState,
-  hasProjectileExpired,
+  createProjectileState,
   isProjectileStateValid,
   moveProjectile,
+  PROJECTILE_DESPAWN_MARGIN,
   shouldRetainProjectileWithinBounds,
 } from "../domain/projectiles/index.js";
 import {
@@ -95,9 +95,6 @@ import {
   type WaveScheduleProgress,
 } from "../domain/waves/index.js";
 
-const BASIC_ATTACK_REACH =
-  BASIC_ATTACK_DEFINITION.projectileSpeedUnitsPerSecond *
-  BASIC_ATTACK_DEFINITION.projectileLifetimeSeconds;
 const UPGRADE_OPTION_COUNT = 3;
 const NO_PENDING_UPGRADE_OPTIONS: readonly UpgradeId[] = Object.freeze([]);
 
@@ -135,7 +132,7 @@ export class GameRuntimeSession {
     );
     this.projectileDespawnBounds = expandBoundsByOffset(
       world.bounds,
-      BASIC_ATTACK_DEFINITION.projectileDespawnMargin,
+      PROJECTILE_DESPAWN_MARGIN,
     );
     this.emitStatusIfChanged();
   }
@@ -330,7 +327,7 @@ export class GameRuntimeSession {
     );
     this.activateEnteringEnemies(awareness, nextSimulationTimeSeconds);
     this.removeInvalidEscapedOrExpiredEnemies(nextSimulationTimeSeconds);
-    this.emitBasicProjectileIfReady(awareness, nextSimulationTimeSeconds);
+    this.emitGunProjectileIfReady(awareness, nextSimulationTimeSeconds);
     finalBossDefeated =
       this.updateProjectiles(deltaSeconds, nextSimulationTimeSeconds) ||
       finalBossDefeated;
@@ -655,7 +652,7 @@ export class GameRuntimeSession {
     );
   }
 
-  private emitBasicProjectileIfReady(
+  private emitGunProjectileIfReady(
     awareness: Bounds,
     simulationTimeSeconds: number,
   ): void {
@@ -671,24 +668,24 @@ export class GameRuntimeSession {
       this.state.player.position,
       this.state.enemies,
       awareness,
-      BASIC_ATTACK_REACH,
+      GUN_DEFINITION.reachUnits,
     );
     if (!target) return;
 
     const nextAttackAtSeconds =
       simulationTimeSeconds +
       getEffectiveAttackCooldownSeconds(
-        BASIC_ATTACK_DEFINITION.cooldownSeconds,
+        GUN_DEFINITION.recoverySeconds,
         this.state.upgrades,
       );
     if (!Number.isFinite(nextAttackAtSeconds)) return;
 
     this.state.projectiles.push(
-      createBasicProjectileState(
+      createProjectileState(
         this.state.nextProjectileId,
         this.state.player.position,
         target.position,
-        simulationTimeSeconds,
+        GUN_DEFINITION,
       ),
     );
     this.state.nextProjectileId += 1;
@@ -711,8 +708,6 @@ export class GameRuntimeSession {
       moveProjectile(projectile, deltaSeconds);
 
       if (
-        !isProjectileStateValid(projectile) ||
-        hasProjectileExpired(projectile, simulationTimeSeconds) ||
         !shouldRetainProjectileWithinBounds(
           projectile,
           this.projectileDespawnBounds,
@@ -727,6 +722,10 @@ export class GameRuntimeSession {
           finalBossDefeated;
         continue;
       }
+
+      // The final legal position can hit before the shot spends its budget.
+      if (projectile.distanceTravelledUnits === projectile.travelUnits)
+        continue;
 
       this.state.projectiles[retainedProjectileCount] = projectile;
       retainedProjectileCount += 1;

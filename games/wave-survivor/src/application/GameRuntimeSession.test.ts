@@ -17,7 +17,7 @@ import {
   type LogicalViewSize,
 } from "../domain/arena/WorldView.js";
 import {
-  BASIC_ATTACK_DEFINITION,
+  GUN_DEFINITION,
   PROVISIONAL_PLAYER_INVULNERABILITY_DURATION_SECONDS,
 } from "../domain/combat/index.js";
 import {
@@ -35,7 +35,10 @@ import {
   ZERO_MOVEMENT_INTENT,
   type MovementIntent,
 } from "../domain/movement/index.js";
-import { createBasicProjectileState } from "../domain/projectiles/index.js";
+import {
+  createProjectileState,
+  PROJECTILE_DESPAWN_MARGIN,
+} from "../domain/projectiles/index.js";
 import {
   calculateEnemySpawnOffset,
   DESPAWN_EXTRA_MARGIN,
@@ -76,7 +79,7 @@ const DESPAWN_BOUNDS = expandBoundsByOffset(
 );
 const PROJECTILE_DESPAWN_BOUNDS = expandBoundsByOffset(
   PROTOTYPE_WORLD.bounds,
-  BASIC_ATTACK_DEFINITION.projectileDespawnMargin,
+  PROJECTILE_DESPAWN_MARGIN,
 );
 const FIRST_WAVE_GROUP = PROVISIONAL_EPIC_5_WAVES[0]!.groups[0]!;
 const FIRST_WAVE_FIRST_SPAWN_SECONDS = FIRST_WAVE_GROUP.startOffsetSeconds;
@@ -213,11 +216,11 @@ function addProjectile(
   position: Readonly<LogicalPosition>,
 ): void {
   state.projectiles.push(
-    createBasicProjectileState(
+    createProjectileState(
       id,
       position,
       { x: position.x + 1, y: position.y },
-      state.simulationTimeSeconds,
+      GUN_DEFINITION,
     ),
   );
   state.nextProjectileId = Math.max(state.nextProjectileId, id + 1);
@@ -1214,7 +1217,7 @@ describe("GameRuntimeSession effective run upgrades", () => {
     session.fixedUpdate(0.1);
 
     expect(state.nextAttackAtSeconds).toBeCloseTo(
-      0.1 + BASIC_ATTACK_DEFINITION.cooldownSeconds / 1.1,
+      0.1 + GUN_DEFINITION.recoverySeconds / 1.1,
     );
   });
 
@@ -1300,13 +1303,16 @@ describe("GameRuntimeSession automatic attack", () => {
     expect(state.projectiles).toHaveLength(1);
     expect(state.projectiles[0]).toMatchObject({
       id: 1,
+      origin: { x: 180, y: 320 },
       position: { x: 212, y: 320 },
-      velocity: { x: 320, y: 0 },
-      expiresAtSimulationSeconds: 2.6,
+      direction: { x: 1, y: 0 },
+      speedUnitsPerSecond: 320,
+      travelUnits: 800,
+      distanceTravelledUnits: 32,
     });
     expect(state.nextProjectileId).toBe(2);
     expect(state.nextAttackAtSeconds).toBe(
-      0.1 + BASIC_ATTACK_DEFINITION.cooldownSeconds,
+      0.1 + GUN_DEFINITION.recoverySeconds,
     );
   });
 
@@ -1343,7 +1349,7 @@ describe("GameRuntimeSession automatic attack", () => {
     expect(state.projectiles).toHaveLength(1);
     expect(state.nextProjectileId).toBe(2);
     expect(state.nextAttackAtSeconds).toBe(
-      0.5 + BASIC_ATTACK_DEFINITION.cooldownSeconds,
+      0.5 + GUN_DEFINITION.recoverySeconds,
     );
   });
 
@@ -1362,7 +1368,7 @@ describe("GameRuntimeSession automatic attack", () => {
     expect(state.projectiles).toHaveLength(1);
     expect(state.nextProjectileId).toBe(2);
     expect(state.nextAttackAtSeconds).toBe(
-      0.75 + BASIC_ATTACK_DEFINITION.cooldownSeconds,
+      0.75 + GUN_DEFINITION.recoverySeconds,
     );
   });
 
@@ -1390,7 +1396,7 @@ describe("GameRuntimeSession automatic attack", () => {
     session.fixedUpdate(0.25);
     expect(state.nextProjectileId).toBe(2);
     expect(state.nextAttackAtSeconds).toBe(
-      0.5 + BASIC_ATTACK_DEFINITION.cooldownSeconds,
+      0.5 + GUN_DEFINITION.recoverySeconds,
     );
   });
 
@@ -1406,9 +1412,7 @@ describe("GameRuntimeSession automatic attack", () => {
     session.fixedUpdate(10);
 
     expect(state.nextProjectileId).toBe(2);
-    expect(state.nextAttackAtSeconds).toBe(
-      10 + BASIC_ATTACK_DEFINITION.cooldownSeconds,
-    );
+    expect(state.nextAttackAtSeconds).toBe(10 + GUN_DEFINITION.recoverySeconds);
     expect(state.projectiles).toEqual([]);
   });
 
@@ -1425,7 +1429,7 @@ describe("GameRuntimeSession automatic attack", () => {
     session.fixedUpdate(0.000001);
 
     expect(state.projectiles).toHaveLength(1);
-    expect(state.projectiles[0]?.velocity).toEqual({ x: 0, y: -320 });
+    expect(state.projectiles[0]?.direction).toEqual({ x: 0, y: -1 });
   });
 
   it("replays the same first attack and projectile ID across three runs", () => {
@@ -1471,8 +1475,8 @@ describe("GameRuntimeSession automatic attack", () => {
 });
 
 describe("GameRuntimeSession projectile hit resolution", () => {
-  it("hits the same enemy beyond the old arena whether or not the view narrows after firing", () => {
-    function runShot(narrowAfterFiring: boolean) {
+  it("hits the same enemy after the camera pans or the view narrows", () => {
+    function runShot(viewChange: "none" | "pan" | "narrow") {
       const state = createInitialRuntimeState();
       state.player.position = { x: 360, y: 320 };
       configureNonDueTestWave(state);
@@ -1486,9 +1490,10 @@ describe("GameRuntimeSession projectile hit resolution", () => {
       state.nextEnemyId = 2;
       const { view } = state.world;
       let size: LogicalViewSize = calculateLogicalViewSize(view, 16 / 9);
+      const input = new ControlledMovementInput();
       const session = new GameRuntimeSession(
         state,
-        new ControlledMovementInput(),
+        input,
         {
           render: () => {},
           setTheme: () => {},
@@ -1502,13 +1507,16 @@ describe("GameRuntimeSession projectile hit resolution", () => {
       session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
       expect(state.projectiles.map(({ id }) => id)).toEqual([1]);
 
-      if (narrowAfterFiring) size = calculateLogicalViewSize(view, 9 / 16);
-      const awareness = createCenteredView(state.player.position, size);
+      if (viewChange === "narrow")
+        size = calculateLogicalViewSize(view, 9 / 16);
+      if (viewChange === "pan")
+        input.movementIntent = createMovementIntent(-1, 0);
       const trace = [];
       let shotLeftView = false;
       for (let tick = 0; tick < 60; tick += 1) {
         session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
         const projectile = state.projectiles[0];
+        const awareness = createCenteredView(state.player.position, size);
         if (
           projectile &&
           !doesCircleIntersectBounds(
@@ -1528,11 +1536,13 @@ describe("GameRuntimeSession projectile hit resolution", () => {
 
       expect(state.killCount).toBe(1);
       expect(state.nextProjectileId).toBe(2);
-      expect(shotLeftView).toBe(narrowAfterFiring);
+      expect(shotLeftView).toBe(viewChange !== "none");
       return trace;
     }
 
-    expect(runShot(true)).toEqual(runShot(false));
+    const unchangedViewTrace = runShot("none");
+    expect(runShot("pan")).toEqual(unchangedViewTrace);
+    expect(runShot("narrow")).toEqual(unchangedViewTrace);
   });
 
   it("retires a hitting projectile before the next renderer snapshot", () => {
@@ -2054,11 +2064,11 @@ describe("GameRuntimeSession projectile movement and presentation", () => {
     const state = createInitialRuntimeState();
     configureNonDueTestWave(state);
     state.projectiles.push(
-      createBasicProjectileState(
+      createProjectileState(
         state.nextProjectileId,
         state.player.position,
         { x: state.player.position.x + 1, y: state.player.position.y },
-        state.simulationTimeSeconds,
+        GUN_DEFINITION,
       ),
     );
     state.nextProjectileId += 1;
@@ -2074,53 +2084,79 @@ describe("GameRuntimeSession projectile movement and presentation", () => {
     expect(state.nextProjectileId).toBe(2);
   });
 
-  it("removes a projectile at its exact expiration boundary", () => {
-    const state = createInitialRuntimeState();
-    exhaustWaveSchedule(state);
-    state.simulationTimeSeconds =
-      BASIC_ATTACK_DEFINITION.projectileLifetimeSeconds - 0.01;
-    state.projectiles.push(
-      createBasicProjectileState(
-        state.nextProjectileId,
-        { x: 180, y: 320 },
-        { x: 181, y: 320 },
-        0,
-      ),
-    );
-    const { session } = createSession(
-      state,
-      new SequenceRandomSource([BOTTOM_CENTER_DISTANCE]),
-    );
+  it.each([
+    ["touching", 0, 0],
+    ["just beyond", 0.01, 1],
+  ])(
+    "clips and retires a shot with an enemy %s its final collision reach",
+    (_, gap, expectedHealth) => {
+      const state = createInitialRuntimeState();
+      configureNonDueTestWave(state);
+      const origin = { x: 0, y: 320 };
+      const finalX = origin.x + GUN_DEFINITION.projectileTravelUnits;
+      const projectile = createProjectileState(
+        1,
+        origin,
+        { x: origin.x + 1, y: origin.y },
+        GUN_DEFINITION,
+      );
+      const enemy = {
+        ...createBasicEnemyState(1, {
+          x:
+            finalX +
+            projectile.collisionRadius +
+            BASIC_ENEMY_DEFINITION.collisionRadius +
+            gap,
+          y: origin.y,
+        }),
+        phase: "active" as const,
+        movementSpeedUnitsPerSecond: 0,
+        currentHealth: 1,
+      };
+      state.enemies.push(enemy);
+      state.nextEnemyId = 2;
+      state.projectiles.push(projectile);
+      state.nextProjectileId = 2;
+      const { session } = createSession(
+        state,
+        new SequenceRandomSource([BOTTOM_CENTER_DISTANCE]),
+      );
 
-    session.fixedUpdate(0.01);
+      for (let update = 0; update < 3; update += 1) session.fixedUpdate(0.8);
+      expect(projectile.position.x).toBeCloseTo(768);
+      expect(state.projectiles).toEqual([projectile]);
+      expect(enemy.currentHealth).toBe(1);
 
-    expect(state.simulationTimeSeconds).toBe(
-      BASIC_ATTACK_DEFINITION.projectileLifetimeSeconds,
-    );
-    expect(state.projectiles).toEqual([]);
-  });
+      session.fixedUpdate(0.8);
+
+      expect(projectile.position).toEqual({ x: finalX, y: origin.y });
+      expect(state.projectiles).toEqual([]);
+      expect(enemy.currentHealth).toBe(expectedHealth);
+      expect(state.killCount).toBe(1 - expectedHealth);
+    },
+  );
 
   it("removes invalid and fully escaped projectiles safely", () => {
     const state = createInitialRuntimeState();
     exhaustWaveSchedule(state);
-    const invalid = createBasicProjectileState(
+    const invalid = createProjectileState(
       1,
       { x: 180, y: 320 },
       { x: 181, y: 320 },
-      0,
+      GUN_DEFINITION,
     );
     invalid.position.x = Number.NaN;
-    const escaped = createBasicProjectileState(
+    const escaped = createProjectileState(
       2,
       {
         x:
           PROJECTILE_DESPAWN_BOUNDS.x -
-          BASIC_ATTACK_DEFINITION.projectileCollisionRadius -
+          GUN_DEFINITION.projectileCollisionRadius -
           1,
         y: 320,
       },
       { x: PROJECTILE_DESPAWN_BOUNDS.x - 100, y: 320 },
-      0,
+      GUN_DEFINITION,
     );
     state.projectiles.push(invalid, escaped);
     state.nextProjectileId = 3;
@@ -2137,11 +2173,11 @@ describe("GameRuntimeSession projectile movement and presentation", () => {
   it("freezes projectile movement while paused", () => {
     const state = createInitialRuntimeState();
     exhaustWaveSchedule(state);
-    const projectile = createBasicProjectileState(
+    const projectile = createProjectileState(
       1,
       { x: 180, y: 320 },
       { x: 181, y: 320 },
-      0,
+      GUN_DEFINITION,
     );
     state.projectiles.push(projectile);
     const { session } = createSession(
@@ -2163,11 +2199,11 @@ describe("GameRuntimeSession projectile movement and presentation", () => {
 
   it("renders immutable projectile snapshots copied from runtime state", () => {
     const state = createInitialRuntimeState();
-    const projectile = createBasicProjectileState(
+    const projectile = createProjectileState(
       1,
       { x: 180, y: 320 },
       { x: 181, y: 320 },
-      0,
+      GUN_DEFINITION,
     );
     state.projectiles.push(projectile);
     const snapshots: GameRenderSnapshot[] = [];
@@ -2202,7 +2238,12 @@ describe("GameRuntimeSession projectile movement and presentation", () => {
   it("renders an empty projectile collection after restart", () => {
     const state = createInitialRuntimeState();
     state.projectiles.push(
-      createBasicProjectileState(1, { x: 180, y: 320 }, { x: 181, y: 320 }, 0),
+      createProjectileState(
+        1,
+        { x: 180, y: 320 },
+        { x: 181, y: 320 },
+        GUN_DEFINITION,
+      ),
     );
     state.nextProjectileId = 2;
     const snapshots: GameRenderSnapshot[] = [];

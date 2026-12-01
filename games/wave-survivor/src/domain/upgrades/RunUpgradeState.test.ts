@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASIC_ATTACK_DEFINITION } from "../combat/index.js";
+import { GUN_DEFINITION } from "../combat/index.js";
 import { BASIC_ENEMY_DEFINITION } from "../enemies/index.js";
 import {
   PROVISIONAL_PLAYER_MAXIMUM_HEALTH,
@@ -25,11 +25,8 @@ describe("run upgrade state", () => {
       vitality: 0,
     });
     expect(
-      getEffectiveAttackCooldownSeconds(
-        BASIC_ATTACK_DEFINITION.cooldownSeconds,
-        state,
-      ),
-    ).toBe(BASIC_ATTACK_DEFINITION.cooldownSeconds);
+      getEffectiveAttackCooldownSeconds(GUN_DEFINITION.recoverySeconds, state),
+    ).toBe(GUN_DEFINITION.recoverySeconds);
     expect(
       getEffectiveMovementSpeedUnitsPerSecond(
         PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND,
@@ -56,11 +53,8 @@ describe("run upgrade state", () => {
     const state = createRunUpgradeState({ "rapid-fire": 3 });
 
     expect(
-      getEffectiveAttackCooldownSeconds(
-        BASIC_ATTACK_DEFINITION.cooldownSeconds,
-        state,
-      ),
-    ).toBeCloseTo(BASIC_ATTACK_DEFINITION.cooldownSeconds / 1.3);
+      getEffectiveAttackCooldownSeconds(GUN_DEFINITION.recoverySeconds, state),
+    ).toBeCloseTo(GUN_DEFINITION.recoverySeconds / 1.3);
   });
 
   it("never derives an attack cooldown below 0.6 seconds", () => {
@@ -132,7 +126,7 @@ describe("run upgrade state", () => {
   );
 
   it("derives effective values without mutating base definitions", () => {
-    const attackBefore = structuredClone(BASIC_ATTACK_DEFINITION);
+    const attackBefore = structuredClone(GUN_DEFINITION);
     const enemyBefore = structuredClone(BASIC_ENEMY_DEFINITION);
     const state = createRunUpgradeState({
       "rapid-fire": 5,
@@ -140,18 +134,15 @@ describe("run upgrade state", () => {
       vitality: 5,
     });
 
-    getEffectiveAttackCooldownSeconds(
-      BASIC_ATTACK_DEFINITION.cooldownSeconds,
-      state,
-    );
+    getEffectiveAttackCooldownSeconds(GUN_DEFINITION.recoverySeconds, state);
     getEffectiveMovementSpeedUnitsPerSecond(
       PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND,
       state,
     );
     getEffectiveMaximumHealth(PROVISIONAL_PLAYER_MAXIMUM_HEALTH, state);
 
-    expect(BASIC_ATTACK_DEFINITION).toEqual(attackBefore);
-    expect(Object.isFrozen(BASIC_ATTACK_DEFINITION)).toBe(true);
+    expect(GUN_DEFINITION).toEqual(attackBefore);
+    expect(Object.isFrozen(GUN_DEFINITION)).toBe(true);
     expect(BASIC_ENEMY_DEFINITION).toEqual(enemyBefore);
     expect(BASIC_ENEMY_DEFINITION.maximumHealth).toBe(1);
     expect(Object.isFrozen(BASIC_ENEMY_DEFINITION)).toBe(true);

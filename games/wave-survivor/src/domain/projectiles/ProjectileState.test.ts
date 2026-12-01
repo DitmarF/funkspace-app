@@ -1,130 +1,131 @@
 import { describe, expect, it } from "vitest";
 import { VISIBLE_ARENA_BOUNDS } from "../arena/index.js";
-import { BASIC_ATTACK_DEFINITION } from "../combat/index.js";
+import { GUN_DEFINITION } from "../combat/index.js";
 import { expandBoundsByOffset } from "../spawning/index.js";
 import {
-  createBasicProjectileState,
-  hasProjectileExpired,
+  createProjectileState,
   isProjectileStateValid,
+  PROJECTILE_DESPAWN_MARGIN,
   shouldRetainProjectileWithinBounds,
   type ProjectileState,
 } from "./ProjectileState.js";
 
 const PROJECTILE_DESPAWN_BOUNDS = expandBoundsByOffset(
   VISIBLE_ARENA_BOUNDS,
-  BASIC_ATTACK_DEFINITION.projectileDespawnMargin,
+  PROJECTILE_DESPAWN_MARGIN,
 );
 
-describe("createBasicProjectileState", () => {
+describe("createProjectileState", () => {
   it.each([
-    ["right", { x: 10, y: 20 }, { x: 30, y: 20 }, { x: 320, y: 0 }],
-    ["up", { x: 10, y: 20 }, { x: 10, y: 0 }, { x: 0, y: -320 }],
+    ["right", { x: 10, y: 20 }, { x: 30, y: 20 }, { x: 1, y: 0 }],
+    ["up", { x: 10, y: 20 }, { x: 10, y: 0 }, { x: 0, y: -1 }],
   ] as const)(
     "creates a projectile toward a %s target",
-    (_direction, origin, target, expectedVelocity) => {
-      const projectile = createBasicProjectileState(1, origin, target, 4);
+    (_direction, origin, target, expectedDirection) => {
+      const projectile = createProjectileState(
+        1,
+        origin,
+        target,
+        GUN_DEFINITION,
+      );
 
       expect(projectile.position).toEqual(origin);
       expect(projectile.position).not.toBe(origin);
-      expect(projectile.velocity).toEqual(expectedVelocity);
-      expect(projectile.collisionRadius).toBe(
-        BASIC_ATTACK_DEFINITION.projectileCollisionRadius,
-      );
-      expect(projectile.damage).toBe(BASIC_ATTACK_DEFINITION.projectileDamage);
-      expect(projectile.expiresAtSimulationSeconds).toBe(
-        4 + BASIC_ATTACK_DEFINITION.projectileLifetimeSeconds,
-      );
+      expect(projectile.direction).toEqual(expectedDirection);
+      expect(projectile.distanceTravelledUnits).toBe(0);
     },
   );
 
-  it("normalizes a diagonal firing direction to configured speed", () => {
-    const projectile = createBasicProjectileState(
+  it("normalizes a diagonal firing direction", () => {
+    const projectile = createProjectileState(
       1,
       { x: 10, y: 20 },
       { x: 13, y: 24 },
-      0,
+      GUN_DEFINITION,
     );
 
-    expect(projectile.velocity).toEqual({ x: 192, y: 256 });
-    expect(Math.hypot(projectile.velocity.x, projectile.velocity.y)).toBe(
-      BASIC_ATTACK_DEFINITION.projectileSpeedUnitsPerSecond,
-    );
+    expect(projectile.direction).toEqual({ x: 0.6, y: 0.8 });
   });
 
   it("uses a deterministic rightward fallback for an identical target", () => {
-    const projectile = createBasicProjectileState(
+    const projectile = createProjectileState(
       1,
       { x: 180, y: 320 },
       { x: 180, y: 320 },
-      0,
+      GUN_DEFINITION,
     );
 
-    expect(projectile.velocity).toEqual({ x: 320, y: 0 });
-    expect(Object.isFrozen(projectile.velocity)).toBe(true);
+    expect(projectile.direction).toEqual({ x: 1, y: 0 });
+    expect(Object.isFrozen(projectile.direction)).toBe(true);
+  });
+
+  it("captures launch data independently of the caller", () => {
+    const origin = { x: 10, y: 20 };
+    const launch = {
+      damage: 2,
+      projectileCollisionRadius: 3,
+      projectileSpeedUnitsPerSecond: 50,
+      projectileTravelUnits: 120,
+    };
+    const projectile = createProjectileState(
+      1,
+      origin,
+      { x: 30, y: 20 },
+      launch,
+    );
+    origin.x = 50;
+    launch.damage = 10;
+    launch.projectileCollisionRadius = 11;
+    launch.projectileSpeedUnitsPerSecond = 500;
+    launch.projectileTravelUnits = 1_000;
+
+    expect(Object.isFrozen(projectile.origin)).toBe(true);
+    expect(projectile).toMatchObject({
+      origin: { x: 10, y: 20 },
+      position: { x: 10, y: 20 },
+      damage: 2,
+      collisionRadius: 3,
+      speedUnitsPerSecond: 50,
+      travelUnits: 120,
+    });
   });
 
   it.each([
-    [0, { x: 0, y: 0 }, { x: 1, y: 0 }, 0],
-    [1, { x: Number.NaN, y: 0 }, { x: 1, y: 0 }, 0],
-    [1, { x: 0, y: 0 }, { x: Number.POSITIVE_INFINITY, y: 0 }, 0],
-    [1, { x: 0, y: 0 }, { x: 1, y: 0 }, -1],
-  ] as const)(
-    "rejects invalid creation input %#",
-    (id, origin, target, createdAtSimulationSeconds) => {
-      expect(() =>
-        createBasicProjectileState(
-          id,
-          origin,
-          target,
-          createdAtSimulationSeconds,
-        ),
-      ).toThrow(RangeError);
-    },
-  );
+    [0, { x: 0, y: 0 }, { x: 1, y: 0 }],
+    [1, { x: Number.NaN, y: 0 }, { x: 1, y: 0 }],
+    [1, { x: 0, y: 0 }, { x: Number.POSITIVE_INFINITY, y: 0 }],
+  ] as const)("rejects invalid creation input %#", (id, origin, target) => {
+    expect(() =>
+      createProjectileState(id, origin, target, GUN_DEFINITION),
+    ).toThrow(RangeError);
+  });
 });
 
 describe("projectile validity and cleanup", () => {
-  it("accepts a projectile created from the basic attack definition", () => {
-    expect(
-      isProjectileStateValid(
-        createBasicProjectileState(
-          1,
-          { x: 180, y: 320 },
-          { x: 200, y: 320 },
-          0,
-        ),
-      ),
-    ).toBe(true);
+  const validProjectile = createProjectileState(
+    1,
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    GUN_DEFINITION,
+  );
+
+  it("accepts a projectile created from the gun definition", () => {
+    expect(isProjectileStateValid(validProjectile)).toBe(true);
   });
 
   it.each([
-    {
-      ...createBasicProjectileState(1, { x: 0, y: 0 }, { x: 1, y: 0 }, 0),
-      id: 0,
-    },
-    {
-      ...createBasicProjectileState(1, { x: 0, y: 0 }, { x: 1, y: 0 }, 0),
-      position: { x: Number.NaN, y: 0 },
-    },
-    {
-      ...createBasicProjectileState(1, { x: 0, y: 0 }, { x: 1, y: 0 }, 0),
-      velocity: { x: Number.POSITIVE_INFINITY, y: 0 },
-    },
-    {
-      ...createBasicProjectileState(1, { x: 0, y: 0 }, { x: 1, y: 0 }, 0),
-      collisionRadius: 0,
-    },
-    {
-      ...createBasicProjectileState(1, { x: 0, y: 0 }, { x: 1, y: 0 }, 0),
-      damage: 0,
-    },
-    {
-      ...createBasicProjectileState(1, { x: 0, y: 0 }, { x: 1, y: 0 }, 0),
-      expiresAtSimulationSeconds: Number.NaN,
-    },
-  ] satisfies ProjectileState[])(
+    { id: 0 },
+    { position: { x: Number.NaN, y: 0 } },
+    { direction: { x: 2, y: 0 } },
+    { collisionRadius: 0 },
+    { damage: 0 },
+    { speedUnitsPerSecond: 0 },
+    { travelUnits: Number.NaN },
+    { distanceTravelledUnits: 801 },
+  ] satisfies Partial<ProjectileState>[])(
     "rejects invalid projectile state %#",
-    (projectile) => {
+    (invalidFields) => {
+      const projectile = { ...validProjectile, ...invalidFields };
       expect(isProjectileStateValid(projectile)).toBe(false);
       expect(
         shouldRetainProjectileWithinBounds(
@@ -135,39 +136,17 @@ describe("projectile validity and cleanup", () => {
     },
   );
 
-  it("expires at the exact configured simulation-time boundary", () => {
-    const projectile = createBasicProjectileState(
-      1,
-      { x: 180, y: 320 },
-      { x: 200, y: 320 },
-      0,
-    );
-
-    expect(
-      hasProjectileExpired(
-        projectile,
-        BASIC_ATTACK_DEFINITION.projectileLifetimeSeconds - 0.001,
-      ),
-    ).toBe(false);
-    expect(
-      hasProjectileExpired(
-        projectile,
-        BASIC_ATTACK_DEFINITION.projectileLifetimeSeconds,
-      ),
-    ).toBe(true);
-  });
-
   it("retains exact despawn-boundary tangency", () => {
-    const projectile = createBasicProjectileState(
+    const projectile = createProjectileState(
       1,
       {
         x:
           PROJECTILE_DESPAWN_BOUNDS.x -
-          BASIC_ATTACK_DEFINITION.projectileCollisionRadius,
+          GUN_DEFINITION.projectileCollisionRadius,
         y: 320,
       },
       { x: 180, y: 320 },
-      0,
+      GUN_DEFINITION,
     );
 
     expect(
@@ -176,17 +155,17 @@ describe("projectile validity and cleanup", () => {
   });
 
   it("removes a projectile whose circle is fully outside despawn bounds", () => {
-    const projectile = createBasicProjectileState(
+    const projectile = createProjectileState(
       1,
       {
         x:
           PROJECTILE_DESPAWN_BOUNDS.x -
-          BASIC_ATTACK_DEFINITION.projectileCollisionRadius -
+          GUN_DEFINITION.projectileCollisionRadius -
           0.001,
         y: 320,
       },
       { x: 180, y: 320 },
-      0,
+      GUN_DEFINITION,
     );
 
     expect(

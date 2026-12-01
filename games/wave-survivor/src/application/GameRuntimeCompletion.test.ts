@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GUN_DEFINITION } from "../domain/combat/index.js";
 import type { GameStatusSnapshot } from "../GameStatusSnapshot.js";
 import type { GameEvent } from "../GameEvent.js";
 import type { GamePresentationPort } from "../domain/GamePresentationPort.js";
@@ -13,7 +14,7 @@ import {
 import { createChargerBossState } from "../domain/enemies/ChargerBoss.js";
 import { createBasicEnemyState } from "../domain/enemies/EnemyState.js";
 import { createInitialRuntimeState } from "../domain/state/RuntimeState.js";
-import { createBasicProjectileState } from "../domain/projectiles/index.js";
+import { createProjectileState } from "../domain/projectiles/index.js";
 import { createRunUpgradeState } from "../domain/upgrades/index.js";
 import {
   createWaveScheduleProgress,
@@ -70,11 +71,11 @@ function fixture(
 
 function lethalProjectile(state: ReturnType<typeof createInitialRuntimeState>) {
   state.projectiles = [
-    createBasicProjectileState(
+    createProjectileState(
       1,
       { x: 180, y: 320 },
       { x: 180, y: 200 },
-      state.simulationTimeSeconds,
+      GUN_DEFINITION,
     ),
   ];
 }
@@ -282,11 +283,11 @@ describe("committed run completion", () => {
       boss.position = { x: 620, y: 320 };
       boss.currentHealth = 1;
       state.projectiles = [
-        createBasicProjectileState(
+        createProjectileState(
           1,
           { x: 590, y: 320 },
           { x: 620, y: 320 },
-          state.simulationTimeSeconds,
+          GUN_DEFINITION,
         ),
       ];
       if (outcome === "lost") {

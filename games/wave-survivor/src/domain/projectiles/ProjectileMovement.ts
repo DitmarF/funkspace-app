@@ -3,7 +3,7 @@ import {
   type ProjectileState,
 } from "./ProjectileState.js";
 
-/** Move one valid projectile in place using its creation-time velocity. */
+/** Move from the launch origin and clip the final step to the travel budget. */
 export function moveProjectile(
   projectile: ProjectileState,
   deltaSeconds: number,
@@ -11,10 +11,14 @@ export function moveProjectile(
   if (!isProjectileStateValid(projectile)) return;
   if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
 
-  const nextX = projectile.position.x + projectile.velocity.x * deltaSeconds;
-  const nextY = projectile.position.y + projectile.velocity.y * deltaSeconds;
-  if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) return;
-
-  projectile.position.x = nextX;
-  projectile.position.y = nextY;
+  const nextDistance = Math.min(
+    projectile.travelUnits,
+    projectile.distanceTravelledUnits +
+      projectile.speedUnitsPerSecond * deltaSeconds,
+  );
+  projectile.position.x =
+    projectile.origin.x + projectile.direction.x * nextDistance;
+  projectile.position.y =
+    projectile.origin.y + projectile.direction.y * nextDistance;
+  projectile.distanceTravelledUnits = nextDistance;
 }

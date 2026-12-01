@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GUN_DEFINITION } from "../domain/combat/index.js";
 import type { GamePresentationPort } from "../domain/GamePresentationPort.js";
 import type { MovementInputPort } from "../domain/MovementInputPort.js";
 import { createChargerBossState } from "../domain/enemies/ChargerBoss.js";
@@ -12,7 +13,7 @@ import {
   ZERO_MOVEMENT_INTENT,
 } from "../domain/movement/index.js";
 import { createInitialRuntimeState } from "../domain/state/RuntimeState.js";
-import { createBasicProjectileState } from "../domain/projectiles/index.js";
+import { createProjectileState } from "../domain/projectiles/index.js";
 import {
   createRunUpgradeState,
   getEffectiveMaximumHealth,
@@ -90,11 +91,11 @@ describe("active charger session fixtures", () => {
       if (defeated) {
         boss.currentHealth = 1;
         state.projectiles = [
-          createBasicProjectileState(
+          createProjectileState(
             1,
             { x: 100 + 280 / 60, y: 200 + 320 / 60 },
             { x: 100 + 280 / 60, y: 100 },
-            0,
+            GUN_DEFINITION,
           ),
         ];
       }
@@ -299,11 +300,11 @@ describe("active charger session fixtures", () => {
     boss.action = { phase: "recovery", endsAtSeconds: 2 };
     boss.currentHealth = 1;
     state.projectiles = [1, 2].map((id) =>
-      createBasicProjectileState(
+      createProjectileState(
         id,
         state.player.position,
         { x: 180, y: 400 },
-        0,
+        GUN_DEFINITION,
       ),
     );
     session.fixedUpdate(1 / 60);

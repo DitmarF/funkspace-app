@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createBasicEnemyState, type EnemyState } from "../enemies/index.js";
-import { findNearestTargetableEnemy } from "./index.js";
+import {
+  findNearestTargetableEnemy,
+  GUN_DEFINITION,
+  KNIFE_DEFINITION,
+  SHOTGUN_DEFINITION,
+} from "./index.js";
 
 const PLAYER_POSITION = { x: 180, y: 320 };
 const AWARENESS_BOUNDS = { x: 0, y: 0, width: 360, height: 640 };
@@ -84,15 +89,32 @@ describe("findNearestTargetableEnemy", () => {
     expect(chooseTarget([enemy])).toBe(visible ? enemy : null);
   });
 
-  it.each([
-    ["just inside", 239.99, true],
-    ["at", 240, true],
-    ["just outside", 240.01, false],
-  ])("recognizes the center %s the 60-unit reach", (_, x, withinReach) => {
-    const enemy = createEnemy(1, x, 320);
+  describe.each([GUN_DEFINITION, KNIFE_DEFINITION, SHOTGUN_DEFINITION])(
+    "$kind reach",
+    ({ reachUnits }) => {
+      it.each([
+        ["just inside", -0.01, true],
+        ["at", 0, true],
+        ["just outside", 0.01, false],
+      ])("recognizes the center %s the reach", (_, offset, withinReach) => {
+        const enemy = createEnemy(
+          1,
+          PLAYER_POSITION.x + reachUnits + offset,
+          320,
+        );
+        const wideAwareness = { ...AWARENESS_BOUNDS, width: 1_200 };
 
-    expect(chooseTarget([enemy], 60)).toBe(withinReach ? enemy : null);
-  });
+        expect(
+          findNearestTargetableEnemy(
+            PLAYER_POSITION,
+            [enemy],
+            wideAwareness,
+            reachUnits,
+          ),
+        ).toBe(withinReach ? enemy : null);
+      });
+    },
+  );
 
   it("looks past a nearer offscreen enemy to acquire a visible one", () => {
     const offscreen = createEnemy(1, 373, 320);
@@ -113,8 +135,9 @@ describe("findNearestTargetableEnemy", () => {
     const lowerId = createEnemy(3, 190, 320);
     const farther = createEnemy(1, 240, 320);
 
-    expect(chooseTarget([higherId, farther, lowerId])).toBe(lowerId);
-    expect(chooseTarget([lowerId, higherId, farther])).toBe(lowerId);
+    const enemies = [higherId, farther, lowerId];
+    expect(chooseTarget(enemies)).toBe(lowerId);
+    expect(chooseTarget([...enemies].reverse())).toBe(lowerId);
   });
 
   it("does not mutate the enemy collection or its enemy objects", () => {

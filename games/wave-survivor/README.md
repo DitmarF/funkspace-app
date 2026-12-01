@@ -23,6 +23,11 @@ focused. On a phone, drag the virtual joystick at the lower left. Attacks are
 automatic; clear four waves, choose upgrades between waves and defeat the boss.
 The demo displays the result and offers replay.
 
+The automatic gun acquires the nearest visible, damageable enemy within 800
+world units, using the lower enemy ID for ties. A fired shot keeps its launch
+direction through camera movement and travels up to 800 world units. The final
+step stops at that distance and tests contact there before the shot expires.
+
 ## Current status and integration
 
 The standalone game passed Gate 2, including its pacing, in September 2026.

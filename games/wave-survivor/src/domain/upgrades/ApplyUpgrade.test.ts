@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASIC_ATTACK_DEFINITION } from "../combat/index.js";
+import { GUN_DEFINITION } from "../combat/index.js";
 import {
   PROVISIONAL_PLAYER_MAXIMUM_HEALTH,
   PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND,
@@ -31,10 +31,10 @@ describe("applyRunUpgrade", () => {
     expect(result?.currentHealth).toBe(2);
     expect(
       getEffectiveAttackCooldownSeconds(
-        BASIC_ATTACK_DEFINITION.cooldownSeconds,
+        GUN_DEFINITION.recoverySeconds,
         result!.upgrades,
       ),
-    ).toBeCloseTo(BASIC_ATTACK_DEFINITION.cooldownSeconds / 1.1);
+    ).toBeCloseTo(GUN_DEFINITION.recoverySeconds / 1.1);
     expect(
       getEffectiveMovementSpeedUnitsPerSecond(
         PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND,
@@ -47,8 +47,8 @@ describe("applyRunUpgrade", () => {
         result!.upgrades,
       ),
     ).toBe(PROVISIONAL_PLAYER_MAXIMUM_HEALTH);
-    expect(BASIC_ATTACK_DEFINITION.projectileDamage).toBe(1);
-    expect(BASIC_ATTACK_DEFINITION.projectileCollisionRadius).toBe(4);
+    expect(GUN_DEFINITION.damage).toBe(1);
+    expect(GUN_DEFINITION.projectileCollisionRadius).toBe(4);
   });
 
   it("applies swift movement without changing cooldown or health", () => {
@@ -73,10 +73,10 @@ describe("applyRunUpgrade", () => {
     ).toBeCloseTo(PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND * 1.1);
     expect(
       getEffectiveAttackCooldownSeconds(
-        BASIC_ATTACK_DEFINITION.cooldownSeconds,
+        GUN_DEFINITION.recoverySeconds,
         result!.upgrades,
       ),
-    ).toBe(BASIC_ATTACK_DEFINITION.cooldownSeconds);
+    ).toBe(GUN_DEFINITION.recoverySeconds);
     expect(
       getEffectiveMaximumHealth(
         PROVISIONAL_PLAYER_MAXIMUM_HEALTH,
@@ -110,10 +110,10 @@ describe("applyRunUpgrade", () => {
     ).toBe(4);
     expect(
       getEffectiveAttackCooldownSeconds(
-        BASIC_ATTACK_DEFINITION.cooldownSeconds,
+        GUN_DEFINITION.recoverySeconds,
         full!.upgrades,
       ),
-    ).toBe(BASIC_ATTACK_DEFINITION.cooldownSeconds);
+    ).toBe(GUN_DEFINITION.recoverySeconds);
     expect(
       getEffectiveMovementSpeedUnitsPerSecond(
         PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND,

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { GUN_DEFINITION } from "../combat/index.js";
 import {
   createWorldDefinition,
   PROTOTYPE_WORLD,
 } from "../arena/WorldDefinition.js";
 import { createBasicEnemyState } from "../enemies/index.js";
 import { ZERO_MOVEMENT_INTENT } from "../movement/index.js";
-import { createBasicProjectileState } from "../projectiles/index.js";
+import { createProjectileState } from "../projectiles/index.js";
 import {
   compileWaveSchedule,
   PROVISIONAL_EPIC_5_WAVES,
@@ -150,11 +151,11 @@ describe("createInitialRuntimeState", () => {
     expect(first.projectiles).not.toBe(second.projectiles);
 
     first.projectiles.push(
-      createBasicProjectileState(
+      createProjectileState(
         first.nextProjectileId,
         first.player.position,
         { x: first.player.position.x + 1, y: first.player.position.y },
-        first.simulationTimeSeconds,
+        GUN_DEFINITION,
       ),
     );
 
@@ -192,14 +193,14 @@ describe("createInitialRuntimeState", () => {
   it("creates clean projectile state for a restarted session", () => {
     const progressedState = createInitialRuntimeState();
     progressedState.projectiles.push(
-      createBasicProjectileState(
+      createProjectileState(
         progressedState.nextProjectileId,
         progressedState.player.position,
         {
           x: progressedState.player.position.x + 1,
           y: progressedState.player.position.y,
         },
-        progressedState.simulationTimeSeconds,
+        GUN_DEFINITION,
       ),
     );
     progressedState.nextProjectileId += 1;
