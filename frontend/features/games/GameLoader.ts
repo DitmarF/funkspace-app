@@ -1,23 +1,18 @@
 import type {
+  GameController as HostedGameController,
   GameEvent as PackageGameEvent,
   GameStatusSnapshot,
   UpgradeOption as PackageUpgradeOption,
 } from "@funkspace/wave-survivor";
 import type { GameTheme } from "./theme";
 
-export type { GameStatusSnapshot, RunResult } from "@funkspace/wave-survivor";
+export type {
+  GameController as HostedGameController,
+  GameStatusSnapshot,
+  RunResult,
+} from "@funkspace/wave-survivor";
 
 export type GameId = "wave-survivor";
-
-export interface HostedGameController {
-  start(): void;
-  pause(): void;
-  resume(): void;
-  restart(): void;
-  chooseUpgrade(id: string): boolean;
-  setTheme(theme: GameTheme): void;
-  destroy(): void;
-}
 
 export interface UpgradeOption {
   readonly id: PackageUpgradeOption["id"];

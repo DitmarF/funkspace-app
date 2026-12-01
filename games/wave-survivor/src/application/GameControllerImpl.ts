@@ -1,5 +1,6 @@
 import type { GameController } from "../GameController.js";
 import type { GameTheme } from "../GameTheme.js";
+import type { WeaponKind } from "../domain/combat/WeaponDefinition.js";
 import type { RuntimePhase } from "../domain/state/index.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
@@ -60,6 +61,10 @@ export class GameControllerImpl implements GameController {
 
     if (this.session?.phase === "playing") this.loop?.start();
     return true;
+  }
+
+  selectWeapon(kind: WeaponKind): boolean {
+    return this.session?.selectWeapon(kind) ?? false;
   }
 
   setTheme(theme: GameTheme): void {

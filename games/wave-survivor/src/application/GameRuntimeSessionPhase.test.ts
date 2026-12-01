@@ -306,7 +306,7 @@ describe("GameRuntimeSession phase transitions", () => {
       killCount: 7,
       nextEnemyId: 12,
       nextProjectileId: 9,
-      nextAttackAtSeconds: 0,
+      nextAttackAtSeconds: 42,
       waveSchedule: {
         currentWaveNumber: 2,
         elapsedSeconds: 0,
@@ -400,7 +400,9 @@ describe("GameRuntimeSession phase transitions", () => {
       currentHealth: 3,
       maximumHealth: 8,
       killCount: 1,
+      selectedWeapon: "gun",
       gunAmmo: { rounds: 10, capacity: 10, isReloading: false },
+      shotgunAmmo: { rounds: 2, capacity: 2, isReloading: false },
     });
     expect(events.mock.calls.map(([event]) => event.type)).toEqual([
       "wave-started",

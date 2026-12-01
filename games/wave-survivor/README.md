@@ -41,7 +41,8 @@ starts 1.5 seconds of shared attack recovery. Each pellet can travel up to 160
 world units and deal 1 damage. The second volley starts a 2.5-second reload
 from unlimited reserve. Each firearm tracks its own magazine and reload.
 
-The standalone demo starts with the gun. Public selection follows in WS-R2.5.
+The standalone demo starts with the gun. Hosts can use the controller to
+select a weapon. The standalone control layout follows in WS-R2.7.
 
 ## Current status and integration
 
@@ -450,13 +451,14 @@ import {
 } from "@funkspace/wave-survivor";
 
 const onStatusChange = (status: GameStatusSnapshot) => {
-  // Update semantic DOM when phase, wave, health, or kill count changes.
+  // Update semantic DOM when phase, progress, selection, or ammunition changes.
 };
 const onEvent = (event: GameEvent) => {
   // Announce wave milestones or render event.options for an upgrade choice.
 };
 const game = createGame({ canvas, viewport, theme, onStatusChange, onEvent });
 game.start();
+game.selectWeapon("knife");
 game.pause();
 game.resume();
 game.restart();
@@ -475,12 +477,21 @@ input, and responsive Canvas renderer. A host supplies a canvas, an
 independently sized viewport boundary, and resolved `GameTheme` values through
 `GameMountOptions`; theme changes are forwarded with `setTheme()`.
 
+`selectWeapon(kind)` accepts the public `WeaponKind` values `"gun"`, `"knife"`,
+and `"shotgun"`. It returns whether the request was accepted. The last valid
+request takes effect at the next playing fixed update. Requesting the current
+weapon cancels a queued switch. Interruption and phase changes discard pending
+requests. A switch preserves paid recovery, each magazine and reload, and shots
+in flight. Rapid Fire shortens the recovery paid by subsequent gun shots and
+shotgun volleys. Knife recovery and reload durations use their weapon definitions.
+
 Hosts may also supply `onStatusChange`. It receives immutable snapshots with
-`phase`, `waveNumber`, `currentHealth`, `maximumHealth`, `killCount`, and
-`gunAmmo` (`rounds`, `capacity`, and `isReloading`). The callback receives the
-initial idle state and then runs when a published value changes. The final shot
-publishes zero rounds and active reload together. Per-frame positions and
-entity state remain private to the game and Canvas renderer.
+`phase`, `waveNumber`, `currentHealth`, `maximumHealth`, `killCount`,
+`selectedWeapon`, and both `gunAmmo` and `shotgunAmmo` (`rounds`, `capacity`,
+and `isReloading`). The callback receives the initial idle state and then runs
+when a committed value changes. The final shot publishes zero rounds and
+active reload together. Per-frame positions and entity state remain private to
+the game and Canvas renderer.
 
 A published `wave-cleared` status with no subsequent upgrade request is the
 temporary exhausted-upgrade endpoint. Hosts should offer `restart()` here.
@@ -500,9 +511,11 @@ Wave completion establishes a clean transition boundary: completed-wave
 projectiles and dying presentation states are removed, movement input is reset,
 and the gameplay clock, schedule, cooldowns, entities, health, and random
 streams remain frozen while an upgrade choice is pending. Player position,
-health, invulnerability deadline, kills, simulation time, and accumulated
-upgrades carry into the next wave. Only a valid `chooseUpgrade(id)` initializes
-that wave and resumes the existing loop.
+health, invulnerability deadline, kills, simulation time, accumulated upgrades,
+selected weapon, magazines, reload deadlines, and paid attack recovery carry
+into the next wave. Only a valid `chooseUpgrade(id)` initializes that wave and
+resumes the existing loop. Replay selects the gun and starts with full
+magazines and fresh recovery.
 
 The game clears all movement input on pause, restart, window blur, document
 visibility loss, pointer interruption, and destruction. Hosts pause and resume

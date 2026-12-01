@@ -13,7 +13,11 @@ import { ZeroMovementInput } from "../infrastructure/input/ZeroMovementInput.js"
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
-const FULL_GUN_AMMO = { rounds: 10, capacity: 10, isReloading: false };
+const INITIAL_WEAPON_STATUS = {
+  selectedWeapon: "gun",
+  gunAmmo: { rounds: 10, capacity: 10, isReloading: false },
+  shotgunAmmo: { rounds: 2, capacity: 2, isReloading: false },
+} as const;
 
 function addActiveEnemyAtPlayer(state: RuntimeState): void {
   const enemy = createBasicEnemyState(state.nextEnemyId, state.player.position);
@@ -53,10 +57,11 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 0,
-      gunAmmo: FULL_GUN_AMMO,
+      ...INITIAL_WEAPON_STATUS,
     });
     expect(Object.isFrozen(statuses[0])).toBe(true);
     expect(Object.isFrozen(statuses[0]?.gunAmmo)).toBe(true);
+    expect(Object.isFrozen(statuses[0]?.shotgunAmmo)).toBe(true);
   });
 
   it("does not emit again while all status values are unchanged", () => {
@@ -86,7 +91,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 2,
       maximumHealth: 3,
       killCount: 0,
-      gunAmmo: FULL_GUN_AMMO,
+      ...INITIAL_WEAPON_STATUS,
     });
   });
 
@@ -106,7 +111,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 1,
-      gunAmmo: FULL_GUN_AMMO,
+      ...INITIAL_WEAPON_STATUS,
     });
   });
 
@@ -158,9 +163,10 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 0,
       maximumHealth: 3,
       killCount: 0,
-      gunAmmo: FULL_GUN_AMMO,
+      ...INITIAL_WEAPON_STATUS,
     });
 
+    expect(session.selectWeapon("knife")).toBe(false);
     session.restart();
 
     expect(onStatusChange).toHaveBeenCalledTimes(2);
@@ -170,7 +176,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 0,
-      gunAmmo: FULL_GUN_AMMO,
+      ...INITIAL_WEAPON_STATUS,
     });
   });
 

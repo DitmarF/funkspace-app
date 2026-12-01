@@ -30,6 +30,7 @@ interface ShotgunDefinition extends FirearmAttackDefinition {
 
 export type FirearmDefinition = GunDefinition | ShotgunDefinition;
 export type WeaponDefinition = FirearmDefinition | KnifeDefinition;
+export type WeaponKind = WeaponDefinition["kind"];
 
 function assertFinitePositive(value: number, name: string): void {
   if (!Number.isFinite(value) || value <= 0) {

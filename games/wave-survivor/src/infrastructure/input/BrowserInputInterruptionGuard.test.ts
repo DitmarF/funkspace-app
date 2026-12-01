@@ -64,24 +64,36 @@ function createHarness(
 describe("BrowserInputInterruptionGuard", () => {
   it("resets the complete input source when the window blurs", () => {
     const { input, source, windowTarget } = createHarness();
+    const generation = input.readActionInputGeneration();
 
     windowTarget.emit("blur");
 
     expect(source.reset).toHaveBeenCalledOnce();
     expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+    expect(input.readActionInputGeneration()).not.toBe(generation);
   });
 
   it("resets input only when a visibility change makes the document hidden", () => {
     const { documentTarget, input, source } = createHarness();
+    const generation = input.readActionInputGeneration();
 
     documentTarget.emit("visibilitychange");
     expect(source.reset).not.toHaveBeenCalled();
+    expect(input.readActionInputGeneration()).toBe(generation);
 
     documentTarget.hidden = true;
+    expect(input.readActionInputGeneration()).toBeNull();
     documentTarget.emit("visibilitychange");
 
     expect(source.reset).toHaveBeenCalledOnce();
     expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+
+    documentTarget.hidden = false;
+    documentTarget.emit("visibilitychange");
+
+    expect(source.reset).toHaveBeenCalledOnce();
+    expect(input.readActionInputGeneration()).toBeTypeOf("number");
+    expect(input.readActionInputGeneration()).not.toBe(generation);
   });
 
   it("keeps explicit reset idempotent for lifecycle transitions", () => {
@@ -110,5 +122,6 @@ describe("BrowserInputInterruptionGuard", () => {
     expect(source.reset).toHaveBeenCalledOnce();
     expect(source.destroy).toHaveBeenCalledOnce();
     expect(input.readMovementIntent()).toBe(ZERO_MOVEMENT_INTENT);
+    expect(input.readActionInputGeneration()).toBeNull();
   });
 });

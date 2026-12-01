@@ -1,4 +1,5 @@
 import type { GameTheme } from "./GameTheme.js";
+import type { WeaponKind } from "./domain/combat/WeaponDefinition.js";
 
 /**
  * Public lifecycle contract for an embedded Wave Survivor instance.
@@ -18,6 +19,9 @@ export interface GameController {
 
   /** Apply one currently offered upgrade and resume the existing game loop. */
   chooseUpgrade(id: string): boolean;
+
+  /** Queue a weapon selection for the next playing step. Returns false if rejected. */
+  selectWeapon(kind: WeaponKind): boolean;
 
   /** Apply resolved host theme values without reading portfolio state. */
   setTheme(theme: GameTheme): void;

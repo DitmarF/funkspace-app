@@ -9,6 +9,7 @@ import {
 } from "../domain/waves/index.js";
 import { ZeroMovementInput } from "../infrastructure/input/ZeroMovementInput.js";
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
+import { GameControllerImpl } from "./GameControllerImpl.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
 // Use a binary fraction so the test can land exactly on both deadlines.
@@ -59,9 +60,10 @@ function createGunHarness() {
     null,
     onStatus,
   );
-  session.start();
+  const controller = new GameControllerImpl(session);
+  controller.start();
 
-  return { onStatus, session, state, target };
+  return { controller, onStatus, session, state, target };
 }
 
 function advanceBy(session: GameRuntimeSession, seconds: number): void {
@@ -127,34 +129,42 @@ describe("GameRuntimeSession gun magazine", () => {
   });
 
   it("preserves a partial magazine while holstered", () => {
-    const { onStatus, session, state } = createGunHarness();
+    const { controller, onStatus, session, state } = createGunHarness();
     session.fixedUpdate(STEP_SECONDS);
     expect(state.gunMagazine.rounds).toBe(9);
 
-    state.selectedWeapon = "knife";
     onStatus.mockClear();
+    expect(controller.selectWeapon("knife")).toBe(true);
     advanceBy(session, 3);
     expect(state.gunMagazine).toEqual({ rounds: 9, reloadAtSeconds: null });
     expect(state.nextProjectileId).toBe(2);
-    expect(onStatus).not.toHaveBeenCalled();
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        selectedWeapon: "knife",
+        gunAmmo: { ...FULL_AMMO, rounds: 9 },
+      }),
+    );
 
-    state.selectedWeapon = "gun";
+    expect(controller.selectWeapon("gun")).toBe(true);
     session.fixedUpdate(STEP_SECONDS);
     expect(state.nextProjectileId).toBe(3);
     expect(state.gunMagazine.rounds).toBe(8);
   });
 
   it("refills a holstered gun exactly once at the deadline", () => {
-    const { onStatus, session, state } = createGunHarness();
+    const { controller, onStatus, session, state } = createGunHarness();
     emptyGun(session);
-    state.selectedWeapon = "knife";
     const deadline = state.gunMagazine.reloadAtSeconds;
     expect(deadline).toBe(state.simulationTimeSeconds + 2);
 
     onStatus.mockClear();
+    expect(controller.selectWeapon("knife")).toBe(true);
     advanceBy(session, 2 - STEP_SECONDS);
     expect(state.gunMagazine).toEqual({ rounds: 0, reloadAtSeconds: deadline });
-    expect(onStatus).not.toHaveBeenCalled();
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ selectedWeapon: "knife", gunAmmo: EMPTY_AMMO }),
+    );
+    onStatus.mockClear();
 
     session.fixedUpdate(STEP_SECONDS);
     expect(state.simulationTimeSeconds).toBe(deadline);

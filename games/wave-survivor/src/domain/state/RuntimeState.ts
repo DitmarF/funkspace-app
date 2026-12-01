@@ -11,7 +11,7 @@ import {
 import {
   GUN_DEFINITION,
   SHOTGUN_DEFINITION,
-  type WeaponDefinition,
+  type WeaponKind,
 } from "../combat/WeaponDefinition.js";
 import type { EnemyState } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
@@ -80,7 +80,7 @@ export interface RuntimeState {
   bossEntryPending: boolean;
   projectiles: ProjectileState[];
   nextProjectileId: number;
-  selectedWeapon: WeaponDefinition["kind"];
+  selectedWeapon: WeaponKind;
   gunMagazine: MagazineState;
   shotgunMagazine: MagazineState;
   attackFacing: Readonly<LogicalPosition>;

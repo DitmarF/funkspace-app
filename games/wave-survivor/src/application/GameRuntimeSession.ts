@@ -35,6 +35,7 @@ import {
   spendMagazineRound,
 } from "../domain/combat/MagazineState.js";
 import { createShotgunVolley } from "../domain/combat/ShotgunVolley.js";
+import type { WeaponKind } from "../domain/combat/WeaponDefinition.js";
 import type { LogicalPosition } from "../domain/geometry/index.js";
 import {
   advanceBossEntry,
@@ -120,6 +121,10 @@ export class GameRuntimeSession {
   private destroyed = false;
   private completionPublished = false;
   private lastStatusSnapshot: GameStatusSnapshot | null = null;
+  private pendingWeaponSelection: {
+    readonly kind: WeaponKind;
+    readonly inputGeneration: number | undefined;
+  } | null = null;
   private readonly referenceViewSize: LogicalViewSize;
   private readonly enemyDespawnBounds: Bounds;
   private readonly projectileDespawnBounds: Bounds;
@@ -181,7 +186,7 @@ export class GameRuntimeSession {
     if (this.destroyed || this.state.phase !== "playing") return false;
 
     this.state.phase = "paused";
-    this.resetMovementInput();
+    this.resetInput();
     this.emitStatusIfChanged();
     return true;
   }
@@ -191,6 +196,25 @@ export class GameRuntimeSession {
 
     this.state.phase = "playing";
     this.emitStatusIfChanged();
+    return true;
+  }
+
+  selectWeapon(kind: WeaponKind): boolean {
+    if (
+      this.destroyed ||
+      this.state.phase !== "playing" ||
+      !this.input ||
+      typeof kind !== "string" ||
+      !Object.hasOwn(ATTACK_DEFINITIONS, kind)
+    ) {
+      return false;
+    }
+
+    const inputGeneration = this.input.readActionInputGeneration?.();
+    if (inputGeneration === null) return false;
+
+    this.pendingWeaponSelection =
+      kind === this.state.selectedWeapon ? null : { kind, inputGeneration };
     return true;
   }
 
@@ -262,8 +286,7 @@ export class GameRuntimeSession {
     this.state.enemies = [];
     this.state.projectiles = [];
     this.state.activeKnifeSweep = null;
-    this.state.nextAttackAtSeconds = 0;
-    this.resetMovementInput();
+    this.resetInput();
 
     const upgradedState = this.state;
     const completed = this.completeUpgradeSelection();
@@ -283,7 +306,7 @@ export class GameRuntimeSession {
 
   restart(): void {
     if (this.destroyed) return;
-    this.resetMovementInput();
+    this.resetInput();
     this.spawnRandomSource.reset();
     this.upgradeRandomSource.reset();
     this.state = createInitialRuntimeState(this.state.world);
@@ -305,6 +328,15 @@ export class GameRuntimeSession {
     const nextSimulationTimeSeconds =
       this.state.simulationTimeSeconds + deltaSeconds;
     if (!Number.isFinite(nextSimulationTimeSeconds)) return;
+
+    const selection = this.pendingWeaponSelection;
+    this.pendingWeaponSelection = null;
+    if (
+      selection &&
+      selection.inputGeneration === this.input.readActionInputGeneration?.()
+    ) {
+      this.state.selectedWeapon = selection.kind;
+    }
 
     const movementIntent = this.input.readMovementIntent();
     const playerFrom = this.state.player.position;
@@ -487,6 +519,7 @@ export class GameRuntimeSession {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.pendingWeaponSelection = null;
     this.state.enemies = [];
     this.state.projectiles = [];
     this.state.activeKnifeSweep = null;
@@ -727,12 +760,12 @@ export class GameRuntimeSession {
     if (!target) return false;
 
     const recoverySeconds =
-      weapon.kind === "gun"
-        ? getEffectiveAttackCooldownSeconds(
+      weapon.kind === "knife"
+        ? weapon.recoverySeconds
+        : getEffectiveAttackCooldownSeconds(
             weapon.recoverySeconds,
             this.state.upgrades,
-          )
-        : weapon.recoverySeconds;
+          );
     const recoveryEndsAt = simulationTimeSeconds + recoverySeconds;
     if (!Number.isFinite(recoveryEndsAt)) return false;
 
@@ -895,7 +928,7 @@ export class GameRuntimeSession {
     this.state.player.currentHealth = currentHealth;
     this.state.pendingUpgradeOptionIds = NO_PENDING_UPGRADE_OPTIONS;
     const completedState = this.state;
-    this.resetMovementInput();
+    this.resetInput();
     // Guard before callbacks: reentrant updates cannot publish twice. Publish
     // before terminal status so a status-driven restart cannot suppress delivery.
     if (!this.completionPublished) {
@@ -924,7 +957,7 @@ export class GameRuntimeSession {
   private clearCompletedWaveArtifacts(): void {
     this.state.enemies = [];
     this.state.projectiles = [];
-    this.resetMovementInput();
+    this.resetInput();
   }
 
   private prepareUpgradeSelection(clearedWaveNumber: number): void {
@@ -1003,7 +1036,8 @@ export class GameRuntimeSession {
     this.onEvent?.(event);
   }
 
-  private resetMovementInput(): void {
+  private resetInput(): void {
+    this.pendingWeaponSelection = null;
     this.state.movementIntent = ZERO_MOVEMENT_INTENT;
     this.input?.reset();
   }
@@ -1015,8 +1049,9 @@ export class GameRuntimeSession {
       this.state.player.maximumHealth,
       this.state.upgrades,
     );
-    const { rounds, reloadAtSeconds } = this.state.gunMagazine;
-    const isReloading = reloadAtSeconds !== null;
+    const { gunMagazine, shotgunMagazine, selectedWeapon } = this.state;
+    const isGunReloading = gunMagazine.reloadAtSeconds !== null;
+    const isShotgunReloading = shotgunMagazine.reloadAtSeconds !== null;
     const previous = this.lastStatusSnapshot;
     if (
       previous?.phase === this.state.phase &&
@@ -1024,8 +1059,11 @@ export class GameRuntimeSession {
       previous.currentHealth === this.state.player.currentHealth &&
       previous.maximumHealth === maximumHealth &&
       previous.killCount === this.state.killCount &&
-      previous.gunAmmo.rounds === rounds &&
-      previous.gunAmmo.isReloading === isReloading
+      previous.selectedWeapon === selectedWeapon &&
+      previous.gunAmmo.rounds === gunMagazine.rounds &&
+      previous.gunAmmo.isReloading === isGunReloading &&
+      previous.shotgunAmmo.rounds === shotgunMagazine.rounds &&
+      previous.shotgunAmmo.isReloading === isShotgunReloading
     ) {
       return;
     }
@@ -1036,10 +1074,16 @@ export class GameRuntimeSession {
       currentHealth: this.state.player.currentHealth,
       maximumHealth,
       killCount: this.state.killCount,
+      selectedWeapon,
       gunAmmo: Object.freeze({
-        rounds,
+        rounds: gunMagazine.rounds,
         capacity: GUN_DEFINITION.magazineCapacity,
-        isReloading,
+        isReloading: isGunReloading,
+      }),
+      shotgunAmmo: Object.freeze({
+        rounds: shotgunMagazine.rounds,
+        capacity: SHOTGUN_DEFINITION.magazineCapacity,
+        isReloading: isShotgunReloading,
       }),
     });
     this.lastStatusSnapshot = snapshot;

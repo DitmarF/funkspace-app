@@ -31,7 +31,9 @@ async function openDemo(
           const options = ${JSON.stringify(options)};
           const status = () => onStatusChange({ phase, waveNumber,
             currentHealth: 3, maximumHealth: 3, killCount: 4,
-            gunAmmo: { rounds: 10, capacity: 10, isReloading: false } });
+            selectedWeapon: "gun",
+            gunAmmo: { rounds: 10, capacity: 10, isReloading: false },
+            shotgunAmmo: { rounds: 2, capacity: 2, isReloading: false } });
           status();
           canvas.addEventListener("test-result", ({ detail }) => {
             phase = detail.outcome;
@@ -70,6 +72,7 @@ async function openDemo(
             },
             pause() { if (phase === "playing") { phase = "paused"; status(); } },
             resume() { if (phase === "paused") { phase = "playing"; status(); } },
+            selectWeapon() { return false; },
             setTheme() {}, destroy() {}
           };
         }

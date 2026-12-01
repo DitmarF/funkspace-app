@@ -353,6 +353,35 @@ describe("game input lifecycle integration", () => {
     harness.controller.destroy();
   });
 
+  it("discards queued weapon selections after hide or blur and accepts fresh input", () => {
+    const { controller, documentTarget, session, state, windowTarget } =
+      createHarness();
+    controller.start();
+    expect(controller.selectWeapon("knife")).toBe(true);
+
+    documentTarget.hidden = true;
+    documentTarget.emit("visibilitychange");
+    documentTarget.hidden = false;
+    documentTarget.emit("visibilitychange");
+
+    session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(state.selectedWeapon).toBe("gun");
+
+    documentTarget.hidden = true;
+    expect(controller.selectWeapon("shotgun")).toBe(false);
+    documentTarget.hidden = false;
+
+    expect(controller.selectWeapon("shotgun")).toBe(true);
+    windowTarget.emit("blur");
+    session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(state.selectedWeapon).toBe("gun");
+
+    expect(controller.selectWeapon("knife")).toBe(true);
+    session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(state.selectedWeapon).toBe("knife");
+    controller.destroy();
+  });
+
   it("clears active joystick input and presentation at the upgrade boundary", () => {
     const harness = createHarness();
     harness.controller.start();

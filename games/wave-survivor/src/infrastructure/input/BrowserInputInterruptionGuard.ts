@@ -18,6 +18,7 @@ function getBrowserDocument(): Document | null {
  */
 export class BrowserInputInterruptionGuard implements MovementInputPort {
   private destroyed = false;
+  private actionInputGeneration = 0;
 
   constructor(
     private source: MovementInputPort | null,
@@ -35,6 +36,12 @@ export class BrowserInputInterruptionGuard implements MovementInputPort {
     return this.destroyed || !this.source
       ? ZERO_MOVEMENT_INTENT
       : this.source.readMovementIntent();
+  }
+
+  readActionInputGeneration(): number | null {
+    return this.destroyed || this.documentTarget?.hidden
+      ? null
+      : this.actionInputGeneration;
   }
 
   reset(): void {
@@ -62,12 +69,17 @@ export class BrowserInputInterruptionGuard implements MovementInputPort {
   }
 
   private readonly handleWindowBlur = (): void => {
-    this.reset();
+    this.interrupt();
   };
 
   private readonly handleVisibilityChange = (): void => {
     if (this.documentTarget?.hidden) {
-      this.reset();
+      this.interrupt();
     }
   };
+
+  private interrupt(): void {
+    this.actionInputGeneration += 1;
+    this.reset();
+  }
 }

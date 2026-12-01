@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MovementInputPort } from "../domain/MovementInputPort.js";
+import { createBasicEnemyState } from "../domain/enemies/index.js";
 import {
   ZERO_MOVEMENT_INTENT,
   createMovementIntent,
@@ -22,6 +23,7 @@ import {
 } from "../domain/waves/index.js";
 import { FIXED_SIMULATION_STEP_SECONDS } from "../infrastructure/loop/FixedStepLoop.js";
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
+import { GameControllerImpl } from "./GameControllerImpl.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
 class TrackingMovementInput implements MovementInputPort {
@@ -79,6 +81,11 @@ describe("GameRuntimeSession chooseUpgrade", () => {
     state.upgrades = createRunUpgradeState({ "swift-movement": 2 });
     state.killCount = 7;
     state.nextAttackAtSeconds = 99;
+    state.selectedWeapon = "knife";
+    const partialGun = { rounds: 4, reloadAtSeconds: null };
+    const reloadingShotgun = { rounds: 0, reloadAtSeconds: 2 };
+    state.gunMagazine = partialGun;
+    state.shotgunMagazine = reloadingShotgun;
     state.movementIntent = createMovementIntent(1, 0);
 
     expect(session.chooseUpgrade("rapid-fire")).toBe(true);
@@ -102,7 +109,10 @@ describe("GameRuntimeSession chooseUpgrade", () => {
     expect(state.player.position).toEqual({ x: 75, y: 125 });
     expect(state.player.currentHealth).toBe(2);
     expect(state.killCount).toBe(7);
-    expect(state.nextAttackAtSeconds).toBe(0);
+    expect(state.nextAttackAtSeconds).toBe(99);
+    expect(state.selectedWeapon).toBe("knife");
+    expect(state.gunMagazine).toBe(partialGun);
+    expect(state.shotgunMagazine).toBe(reloadingShotgun);
     expect(state.movementIntent).toBe(ZERO_MOVEMENT_INTENT);
     expect(input.resetCount).toBe(1);
 
@@ -110,6 +120,45 @@ describe("GameRuntimeSession chooseUpgrade", () => {
     expect(session.chooseUpgrade("rapid-fire")).toBe(false);
     expect(state).toEqual(selectedState);
     expect(input.resetCount).toBe(1);
+  });
+
+  it("uses Rapid Fire on the next shotgun volley after its paid recovery", () => {
+    const { session, state } = createChoosingHarness();
+    const controller = new GameControllerImpl(session);
+    state.simulationTimeSeconds = 8;
+    state.nextAttackAtSeconds = 8.5;
+    state.selectedWeapon = "shotgun";
+    state.shotgunMagazine = { rounds: 1, reloadAtSeconds: null };
+    const reloadingGun = { rounds: 0, reloadAtSeconds: 9.5 };
+    state.gunMagazine = reloadingGun;
+
+    expect(controller.selectWeapon("gun")).toBe(false);
+    session.fixedUpdate(10);
+    expect(state.simulationTimeSeconds).toBe(8);
+    expect(controller.chooseUpgrade("rapid-fire")).toBe(true);
+    const target = createBasicEnemyState(state.nextEnemyId, {
+      x: state.player.position.x + 130,
+      y: state.player.position.y,
+    });
+    state.enemies.push({
+      ...target,
+      phase: "active",
+      movementSpeedUnitsPerSecond: 0,
+    });
+    state.nextEnemyId += 1;
+
+    session.fixedUpdate(0.25);
+    expect(state.selectedWeapon).toBe("shotgun");
+    expect(state.nextAttackAtSeconds).toBe(8.5);
+    expect(state.nextProjectileId).toBe(1);
+    expect(state.shotgunMagazine.rounds).toBe(1);
+    expect(state.gunMagazine).toBe(reloadingGun);
+
+    session.fixedUpdate(0.25);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(state.nextAttackAtSeconds).toBeCloseTo(8.5 + 1.5 / 1.1, 12);
+    expect(state.shotgunMagazine).toEqual({ rounds: 0, reloadAtSeconds: 11 });
+    expect(state.gunMagazine).toBe(reloadingGun);
   });
 
   it.each([
