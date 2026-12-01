@@ -34,6 +34,7 @@ import {
   advanceMagazineReload,
   spendMagazineRound,
 } from "../domain/combat/MagazineState.js";
+import { createShotgunVolley } from "../domain/combat/ShotgunVolley.js";
 import type { LogicalPosition } from "../domain/geometry/index.js";
 import {
   advanceBossEntry,
@@ -47,6 +48,7 @@ import {
   KNIFE_DEFINITION,
   resolvePlayerContactDamage,
   resolveProjectileHit,
+  SHOTGUN_DEFINITION,
 } from "../domain/combat/index.js";
 import {
   BASIC_ENEMY_DEFINITION,
@@ -106,6 +108,11 @@ import {
 
 const UPGRADE_OPTION_COUNT = 3;
 const KNIFE_SWEEP_CUE_SECONDS = 0.15;
+const ATTACK_DEFINITIONS = {
+  gun: GUN_DEFINITION,
+  knife: KNIFE_DEFINITION,
+  shotgun: SHOTGUN_DEFINITION,
+};
 const NO_PENDING_UPGRADE_OPTIONS: readonly UpgradeId[] = Object.freeze([]);
 
 /** Owns the current deterministic session and coordinates one fixed update. */
@@ -341,6 +348,11 @@ export class GameRuntimeSession {
     this.state.gunMagazine = advanceMagazineReload(
       this.state.gunMagazine,
       GUN_DEFINITION,
+      nextSimulationTimeSeconds,
+    );
+    this.state.shotgunMagazine = advanceMagazineReload(
+      this.state.shotgunMagazine,
+      SHOTGUN_DEFINITION,
       nextSimulationTimeSeconds,
     );
     if (
@@ -688,9 +700,8 @@ export class GameRuntimeSession {
     awareness: Bounds,
     simulationTimeSeconds: number,
   ): boolean {
-    const { selectedWeapon, gunMagazine, nextAttackAtSeconds } = this.state;
+    const { selectedWeapon, nextAttackAtSeconds } = this.state;
     if (
-      selectedWeapon === "shotgun" ||
       !Number.isFinite(nextAttackAtSeconds) ||
       nextAttackAtSeconds < 0 ||
       simulationTimeSeconds < nextAttackAtSeconds
@@ -698,12 +709,13 @@ export class GameRuntimeSession {
       return false;
     }
 
-    const weapon =
-      selectedWeapon === KNIFE_DEFINITION.kind
-        ? KNIFE_DEFINITION
-        : GUN_DEFINITION;
-    if (weapon.kind === GUN_DEFINITION.kind && gunMagazine.rounds === 0)
+    const weapon = ATTACK_DEFINITIONS[selectedWeapon];
+    if (
+      (weapon.kind === "gun" && this.state.gunMagazine.rounds === 0) ||
+      (weapon.kind === "shotgun" && this.state.shotgunMagazine.rounds === 0)
+    ) {
       return false;
+    }
 
     const origin = this.state.player.position;
     const target = findNearestTargetableEnemy(
@@ -715,12 +727,12 @@ export class GameRuntimeSession {
     if (!target) return false;
 
     const recoverySeconds =
-      weapon.kind === KNIFE_DEFINITION.kind
-        ? weapon.recoverySeconds
-        : getEffectiveAttackCooldownSeconds(
+      weapon.kind === "gun"
+        ? getEffectiveAttackCooldownSeconds(
             weapon.recoverySeconds,
             this.state.upgrades,
-          );
+          )
+        : weapon.recoverySeconds;
     const recoveryEndsAt = simulationTimeSeconds + recoverySeconds;
     if (!Number.isFinite(recoveryEndsAt)) return false;
 
@@ -740,26 +752,40 @@ export class GameRuntimeSession {
       return this.transitionDefeatedEnemies(simulationTimeSeconds);
     }
 
+    const magazineKey =
+      weapon.kind === "gun" ? "gunMagazine" : "shotgunMagazine";
     const spentMagazine = spendMagazineRound(
-      gunMagazine,
+      this.state[magazineKey],
       weapon,
       simulationTimeSeconds,
     );
     if (!spentMagazine) return false;
 
-    const projectile = createProjectileState(
-      this.state.nextProjectileId,
-      origin,
-      target.position,
-      weapon,
-    );
-    this.state.projectiles.push(projectile);
-    this.state.nextProjectileId += 1;
-    this.state.gunMagazine = spentMagazine;
-    this.state.nextAttackAtSeconds = recoveryEndsAt;
-    if (target.position.x !== origin.x || target.position.y !== origin.y) {
-      this.state.attackFacing = projectile.direction;
+    if (weapon.kind === "shotgun") {
+      const { facing, pellets } = createShotgunVolley(
+        this.state.nextProjectileId,
+        origin,
+        target.position,
+        this.state.attackFacing,
+      );
+      this.state.projectiles.push(...pellets);
+      this.state.nextProjectileId += pellets.length;
+      this.state.attackFacing = facing;
+    } else {
+      const projectile = createProjectileState(
+        this.state.nextProjectileId,
+        origin,
+        target.position,
+        weapon,
+      );
+      this.state.projectiles.push(projectile);
+      this.state.nextProjectileId += 1;
+      if (target.position.x !== origin.x || target.position.y !== origin.y) {
+        this.state.attackFacing = projectile.direction;
+      }
     }
+    this.state[magazineKey] = spentMagazine;
+    this.state.nextAttackAtSeconds = recoveryEndsAt;
     return false;
   }
 

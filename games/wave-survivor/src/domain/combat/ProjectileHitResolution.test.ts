@@ -105,14 +105,35 @@ describe("resolveProjectileHit", () => {
     expect(higherIdEnemy.currentHealth).toBe(1);
   });
 
-  it("allows two projectiles to damage the same active enemy", () => {
+  it("allows two projectiles to damage the same surviving enemy", () => {
     const enemy = createEnemy(1, { x: 0, y: 0 });
+    enemy.currentHealth = 3;
 
     expect(resolveProjectileHit(createProjectile(1), [enemy])).toBe(true);
     expect(resolveProjectileHit(createProjectile(2), [enemy])).toBe(true);
 
-    expect(enemy.currentHealth).toBe(-1);
+    expect(enemy.currentHealth).toBe(1);
     expect(enemy.phase).toBe("active");
+  });
+
+  it("looks past a defeated enemy even before its phase changes", () => {
+    const first = createEnemy(1, { x: 0, y: 0 });
+    const second = createEnemy(2, { x: 0, y: 0 });
+
+    expect(resolveProjectileHit(createProjectile(1), [second, first])).toBe(
+      true,
+    );
+    expect(first.currentHealth).toBe(0);
+    expect(second.currentHealth).toBe(1);
+
+    expect(resolveProjectileHit(createProjectile(2), [second, first])).toBe(
+      true,
+    );
+    expect(first.currentHealth).toBe(0);
+    expect(second.currentHealth).toBe(0);
+    expect(resolveProjectileHit(createProjectile(3), [second, first])).toBe(
+      false,
+    );
   });
 
   it("reproduces the same result from recreated state", () => {

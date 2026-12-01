@@ -1,16 +1,12 @@
 import type { Bounds } from "../arena/index.js";
 import type { EnemyState } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
+import { resolveAttackFacing } from "./AttackFacing.js";
 import {
   isVisibleAttackTarget,
   isWithinSquaredAttackReach,
 } from "./NearestEnemyTarget.js";
 import { KNIFE_DEFINITION } from "./WeaponDefinition.js";
-
-export const INITIAL_ATTACK_FACING: Readonly<LogicalPosition> = Object.freeze({
-  x: 1,
-  y: 0,
-});
 
 /** The committed world-space damage sector, shared with the renderer. */
 export interface KnifeSweepSector {
@@ -25,19 +21,9 @@ export function createKnifeSweepSector(
   target: Readonly<LogicalPosition>,
   previousFacing: Readonly<LogicalPosition>,
 ): KnifeSweepSector {
-  const x = target.x - origin.x;
-  const y = target.y - origin.y;
-  const distance = Math.hypot(x, y);
-  const facing =
-    distance === 0
-      ? { ...previousFacing }
-      : {
-          x: x / distance,
-          y: y / distance,
-        };
   return Object.freeze({
     origin: Object.freeze({ ...origin }),
-    facing: Object.freeze(facing),
+    facing: Object.freeze(resolveAttackFacing(origin, target, previousFacing)),
     radius: KNIFE_DEFINITION.reachUnits,
     halfAngleRadians: (KNIFE_DEFINITION.arcDegrees * Math.PI) / 360,
   });

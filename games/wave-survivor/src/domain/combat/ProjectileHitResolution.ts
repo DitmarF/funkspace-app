@@ -7,7 +7,7 @@ import { doCirclesIntersect } from "../geometry/index.js";
 import type { ProjectileState } from "../projectiles/index.js";
 
 /**
- * Apply one projectile's damage to the lowest-ID overlapping active enemy.
+ * Apply one projectile's damage to the lowest-ID overlapping living enemy.
  *
  * Returns whether the projectile hit and must be retired by its owner.
  */
@@ -18,7 +18,13 @@ export function resolveProjectileHit(
   let hitEnemy: EnemyState | null = null;
 
   for (const enemy of enemies) {
-    if (!isEnemyStateValid(enemy) || !isEnemyTargetable(enemy)) continue;
+    if (
+      !isEnemyStateValid(enemy) ||
+      !isEnemyTargetable(enemy) ||
+      enemy.currentHealth <= 0
+    ) {
+      continue;
+    }
     if (hitEnemy !== null && enemy.id >= hitEnemy.id) continue;
     if (
       !doCirclesIntersect(

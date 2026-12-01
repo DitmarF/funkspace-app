@@ -34,6 +34,13 @@ stops while paused or choosing an upgrade. Replay starts with a full magazine.
 The knife uses a 48-unit center reach, a 120-degree sweep, and 0.8 seconds of
 shared attack recovery. The swing deals 1 damage to each eligible enemy inside
 its sector and displays that sector in world space for 0.15 simulation seconds.
+
+The shotgun acquires one target within 160 world units and fires three pellets
+at −12°, 0°, and +12° from its captured aim. One volley spends one shell and
+starts 1.5 seconds of shared attack recovery. Each pellet can travel up to 160
+world units and deal 1 damage. The second volley starts a 2.5-second reload
+from unlimited reserve. Each firearm tracks its own magazine and reload.
+
 The standalone demo starts with the gun. Public selection follows in WS-R2.5.
 
 ## Current status and integration

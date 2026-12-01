@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createBasicEnemyState, type EnemyState } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
-import {
-  createKnifeSweepSector,
-  INITIAL_ATTACK_FACING,
-  resolveKnifeSweep,
-} from "./KnifeSweep.js";
+import { INITIAL_ATTACK_FACING } from "./AttackFacing.js";
+import { createKnifeSweepSector, resolveKnifeSweep } from "./KnifeSweep.js";
 import { findNearestTargetableEnemy } from "./NearestEnemyTarget.js";
 
 const ORIGIN = { x: 180, y: 320 };

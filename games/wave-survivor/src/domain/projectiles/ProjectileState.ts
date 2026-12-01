@@ -1,4 +1,5 @@
 import type { Bounds } from "../arena/index.js";
+import { resolveAttackFacing } from "../combat/AttackFacing.js";
 import type { FirearmDefinition } from "../combat/WeaponDefinition.js";
 import {
   doesCircleIntersectBounds,
@@ -33,24 +34,6 @@ function isFinitePosition(position: Readonly<LogicalPosition>): boolean {
   return Number.isFinite(position.x * position.x + position.y * position.y);
 }
 
-function createDirectionTowardTarget(
-  origin: Readonly<LogicalPosition>,
-  target: Readonly<LogicalPosition>,
-): Readonly<LogicalPosition> {
-  const directionX = target.x - origin.x;
-  const directionY = target.y - origin.y;
-  const distance = Math.hypot(directionX, directionY);
-
-  if (distance === 0) {
-    return Object.freeze({ x: 1, y: 0 });
-  }
-
-  return Object.freeze({
-    x: directionX / distance,
-    y: directionY / distance,
-  });
-}
-
 /** Capture one independent shot from the supplied launch parameters. */
 export function createProjectileState(
   id: number,
@@ -58,17 +41,33 @@ export function createProjectileState(
   target: Readonly<LogicalPosition>,
   launch: ProjectileLaunch,
 ): ProjectileState {
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    throw new RangeError("Projectile ID must be a positive safe integer.");
-  }
   if (!isFinitePosition(origin) || !isFinitePosition(target)) {
     throw new RangeError("Projectile aim requires finite logical coordinates.");
+  }
+
+  return createProjectileStateFromDirection(
+    id,
+    origin,
+    resolveAttackFacing(origin, target),
+    launch,
+  );
+}
+
+/** Capture one independent shot from a unit launch direction. */
+export function createProjectileStateFromDirection(
+  id: number,
+  origin: Readonly<LogicalPosition>,
+  direction: Readonly<LogicalPosition>,
+  launch: ProjectileLaunch,
+): ProjectileState {
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new RangeError("Projectile ID must be a positive safe integer.");
   }
 
   const projectile: ProjectileState = {
     id,
     origin: Object.freeze({ ...origin }),
-    direction: createDirectionTowardTarget(origin, target),
+    direction: Object.freeze({ ...direction }),
     speedUnitsPerSecond: launch.projectileSpeedUnitsPerSecond,
     travelUnits: launch.projectileTravelUnits,
     distanceTravelledUnits: 0,
