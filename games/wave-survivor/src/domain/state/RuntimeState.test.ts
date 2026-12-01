@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ARENA } from "../arena/index.js";
+import {
+  createWorldDefinition,
+  PROTOTYPE_WORLD,
+} from "../arena/WorldDefinition.js";
 import { createBasicEnemyState } from "../enemies/index.js";
 import { ZERO_MOVEMENT_INTENT } from "../movement/index.js";
 import { createBasicProjectileState } from "../projectiles/index.js";
@@ -13,17 +16,30 @@ import {
 } from "../upgrades/index.js";
 import {
   createInitialRuntimeState,
-  PLAYER_COLLISION_RADIUS,
   PROVISIONAL_PLAYER_MAXIMUM_HEALTH,
   PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND,
 } from "./RuntimeState.js";
 
 describe("createInitialRuntimeState", () => {
-  it("centers the player in the logical arena", () => {
-    expect(createInitialRuntimeState().player.position).toEqual({
-      x: ARENA.width / 2,
-      y: ARENA.height / 2,
+  it("starts at the prototype world's configured player center", () => {
+    const state = createInitialRuntimeState();
+
+    expect(state.world).toBe(PROTOTYPE_WORLD);
+    expect(state.player.position).toEqual({ x: 180, y: 320 });
+  });
+
+  it("initializes the player from an explicit world definition", () => {
+    const world = createWorldDefinition({
+      ...PROTOTYPE_WORLD,
+      playerStart: { x: -524, y: -384 },
+      playerCollisionRadius: 16,
     });
+    const state = createInitialRuntimeState(world);
+
+    expect(state.world).toBe(world);
+    expect(state.player.position).toEqual(world.playerStart);
+    expect(state.player.position).not.toBe(world.playerStart);
+    expect(state.player.collisionRadius).toBe(16);
   });
 
   it("starts in the idle phase", () => {
@@ -77,9 +93,10 @@ describe("createInitialRuntimeState", () => {
   it("uses the marker radius and provisional movement speed", () => {
     const state = createInitialRuntimeState();
 
-    expect(PLAYER_COLLISION_RADIUS).toBe(12);
     expect(PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND).toBe(120);
-    expect(state.player.collisionRadius).toBe(PLAYER_COLLISION_RADIUS);
+    expect(state.player.collisionRadius).toBe(
+      PROTOTYPE_WORLD.playerCollisionRadius,
+    );
     expect(state.player.movementSpeedUnitsPerSecond).toBe(
       PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND,
     );
@@ -110,7 +127,7 @@ describe("createInitialRuntimeState", () => {
 
     first.player.position.x = 0;
 
-    expect(second.player.position.x).toBe(ARENA.width / 2);
+    expect(second.player.position.x).toBe(PROTOTYPE_WORLD.playerStart.x);
   });
 
   it("does not share mutable enemy collections between sessions", () => {

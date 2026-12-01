@@ -1,3 +1,5 @@
+import type { LogicalPosition } from "../geometry/LogicalPosition.js";
+
 /** Axis-aligned bounds expressed entirely in logical game units. */
 export interface Bounds {
   readonly x: number;
@@ -23,16 +25,37 @@ export function createBounds(
   return Object.freeze({ x, y, width, height });
 }
 
-/** Fixed dimensions of the Wave Survivor world in logical game units. */
+/** Clamp a circle's center to bounds with enough room for its radius. */
+export function clampCircleCenterToBounds(
+  position: Readonly<LogicalPosition>,
+  radius: number,
+  bounds: Bounds,
+): LogicalPosition {
+  return {
+    x: Math.max(
+      bounds.x + radius,
+      Math.min(bounds.x + bounds.width - radius, position.x),
+    ),
+    y: Math.max(
+      bounds.y + radius,
+      Math.min(bounds.y + bounds.height - radius, position.y),
+    ),
+  };
+}
+
+/** Fixed dimensions used by the original presentation and encounter rules. */
 export const ARENA = Object.freeze({
   width: 360,
   height: 640,
 } as const);
 
-/** The full logical area visible to the player. */
-export const VISIBLE_ARENA_BOUNDS = createBounds(
+/** Fixed region for legacy spawning, activation, cleanup, and charger actions. */
+export const LEGACY_ENCOUNTER_BOUNDS = createBounds(
   0,
   0,
   ARENA.width,
   ARENA.height,
 );
+
+/** The original presentation still draws the encounter rectangle as its view. */
+export const VISIBLE_ARENA_BOUNDS = LEGACY_ENCOUNTER_BOUNDS;

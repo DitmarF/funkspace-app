@@ -1,4 +1,7 @@
-import { ARENA } from "../arena/index.js";
+import {
+  clampCircleCenterToBounds,
+  LEGACY_ENCOUNTER_BOUNDS,
+} from "../arena/Arena.js";
 import type { LogicalPosition } from "../geometry/index.js";
 import type { EnemyDefinition } from "./EnemyDefinition.js";
 import { calculateNextEnemyPosition } from "./EnemyMovement.js";
@@ -65,10 +68,7 @@ function clampPosition(
   position: Readonly<LogicalPosition>,
   radius: number,
 ): LogicalPosition {
-  return {
-    x: Math.max(radius, Math.min(ARENA.width - radius, position.x)),
-    y: Math.max(radius, Math.min(ARENA.height - radius, position.y)),
-  };
+  return clampCircleCenterToBounds(position, radius, LEGACY_ENCOUNTER_BOUNDS);
 }
 
 /** One actual linear part of a boss update, including stationary action time. */
@@ -105,18 +105,19 @@ function chargeTravel(
   readonly to: LogicalPosition;
 } {
   const { x, y } = direction;
+  const bounds = LEGACY_ENCOUNTER_BOUNDS;
   const wallDistance = Math.max(
     0,
     Math.min(
       x > 0
-        ? (ARENA.width - radius - position.x) / x
+        ? (bounds.x + bounds.width - radius - position.x) / x
         : x < 0
-          ? (radius - position.x) / x
+          ? (bounds.x + radius - position.x) / x
           : Infinity,
       y > 0
-        ? (ARENA.height - radius - position.y) / y
+        ? (bounds.y + bounds.height - radius - position.y) / y
         : y < 0
-          ? (radius - position.y) / y
+          ? (bounds.y + radius - position.y) / y
           : Infinity,
     ),
   );
@@ -188,8 +189,9 @@ function lockDirection(
   let x = aim.x - boss.position.x;
   let y = aim.y - boss.position.y;
   if (x === 0 && y === 0) {
-    x = ARENA.width / 2 - boss.position.x;
-    y = ARENA.height / 2 - boss.position.y;
+    const bounds = LEGACY_ENCOUNTER_BOUNDS;
+    x = bounds.x + bounds.width / 2 - boss.position.x;
+    y = bounds.y + bounds.height / 2 - boss.position.y;
   }
   const distance = Math.hypot(x, y);
   return Object.freeze(

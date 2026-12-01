@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ARENA } from "../arena/index.js";
-import {
-  createInitialRuntimeState,
-  PLAYER_COLLISION_RADIUS,
-} from "../state/index.js";
+import { PROTOTYPE_WORLD } from "../arena/WorldDefinition.js";
+import { createInitialRuntimeState } from "../state/index.js";
 import { calculateNextPlayerPosition } from "./PlayerMovement.js";
+
+const { bounds, playerStart } = PROTOTYPE_WORLD;
 
 function expectPositionCloseTo(
   actual: { readonly x: number; readonly y: number },
@@ -19,10 +18,10 @@ describe("calculateNextPlayerPosition", () => {
     const state = createInitialRuntimeState();
 
     expectPositionCloseTo(
-      calculateNextPlayerPosition(state.player, { x: 1, y: 0 }, 0.5),
+      calculateNextPlayerPosition(state.player, { x: 1, y: 0 }, 0.5, bounds),
       {
-        x: ARENA.width / 2 + state.player.movementSpeedUnitsPerSecond * 0.5,
-        y: ARENA.height / 2,
+        x: playerStart.x + state.player.movementSpeedUnitsPerSecond * 0.5,
+        y: playerStart.y,
       },
     );
   });
@@ -31,10 +30,10 @@ describe("calculateNextPlayerPosition", () => {
     const state = createInitialRuntimeState();
 
     expectPositionCloseTo(
-      calculateNextPlayerPosition(state.player, { x: 0, y: -1 }, 0.25),
+      calculateNextPlayerPosition(state.player, { x: 0, y: -1 }, 0.25, bounds),
       {
-        x: ARENA.width / 2,
-        y: ARENA.height / 2 - state.player.movementSpeedUnitsPerSecond * 0.25,
+        x: playerStart.x,
+        y: playerStart.y - state.player.movementSpeedUnitsPerSecond * 0.25,
       },
     );
   });
@@ -45,6 +44,7 @@ describe("calculateNextPlayerPosition", () => {
       state.player,
       { x: 1, y: 1 },
       0.5,
+      bounds,
     );
     const displacement = Math.hypot(
       nextPosition.x - state.player.position.x,
@@ -60,14 +60,15 @@ describe("calculateNextPlayerPosition", () => {
     const state = createInitialRuntimeState();
 
     expectPositionCloseTo(
-      calculateNextPlayerPosition(state.player, { x: 0.3, y: 0.4 }, 0.5),
+      calculateNextPlayerPosition(
+        state.player,
+        { x: 0.3, y: 0.4 },
+        0.5,
+        bounds,
+      ),
       {
-        x:
-          ARENA.width / 2 +
-          state.player.movementSpeedUnitsPerSecond * 0.3 * 0.5,
-        y:
-          ARENA.height / 2 +
-          state.player.movementSpeedUnitsPerSecond * 0.4 * 0.5,
+        x: playerStart.x + state.player.movementSpeedUnitsPerSecond * 0.3 * 0.5,
+        y: playerStart.y + state.player.movementSpeedUnitsPerSecond * 0.4 * 0.5,
       },
     );
   });
@@ -76,7 +77,7 @@ describe("calculateNextPlayerPosition", () => {
     const state = createInitialRuntimeState();
 
     expect(
-      calculateNextPlayerPosition(state.player, { x: 0, y: 0 }, 1),
+      calculateNextPlayerPosition(state.player, { x: 0, y: 0 }, 1, bounds),
     ).toEqual(state.player.position);
   });
 
@@ -88,6 +89,7 @@ describe("calculateNextPlayerPosition", () => {
       state.player,
       { x: 1, y: 0 },
       0.25,
+      bounds,
     );
 
     expect(nextPosition).not.toBe(state.player.position);
@@ -95,64 +97,43 @@ describe("calculateNextPlayerPosition", () => {
   });
 
   it.each([
-    [
-      "left",
-      { x: -1, y: 0 },
-      { x: PLAYER_COLLISION_RADIUS, y: ARENA.height / 2 },
-    ],
-    [
-      "right",
-      { x: 1, y: 0 },
-      { x: ARENA.width - PLAYER_COLLISION_RADIUS, y: ARENA.height / 2 },
-    ],
-    [
-      "top",
-      { x: 0, y: -1 },
-      { x: ARENA.width / 2, y: PLAYER_COLLISION_RADIUS },
-    ],
-    [
-      "bottom",
-      { x: 0, y: 1 },
-      { x: ARENA.width / 2, y: ARENA.height - PLAYER_COLLISION_RADIUS },
-    ],
+    ["left", { x: -1, y: 0 }, { x: -528, y: playerStart.y }],
+    ["right", { x: 1, y: 0 }, { x: 888, y: playerStart.y }],
+    ["top", { x: 0, y: -1 }, { x: playerStart.x, y: -388 }],
+    ["bottom", { x: 0, y: 1 }, { x: playerStart.x, y: 1028 }],
   ])("clamps movement at the %s edge", (_edge, intent, expected) => {
     const state = createInitialRuntimeState();
 
-    expect(calculateNextPlayerPosition(state.player, intent, 10)).toEqual(
-      expected,
-    );
+    expect(
+      calculateNextPlayerPosition(state.player, intent, 10, bounds),
+    ).toEqual(expected);
   });
 
   it.each([
-    [
-      "top-left",
-      { x: -1, y: -1 },
-      { x: PLAYER_COLLISION_RADIUS, y: PLAYER_COLLISION_RADIUS },
-    ],
-    [
-      "top-right",
-      { x: 1, y: -1 },
-      { x: ARENA.width - PLAYER_COLLISION_RADIUS, y: PLAYER_COLLISION_RADIUS },
-    ],
-    [
-      "bottom-left",
-      { x: -1, y: 1 },
-      { x: PLAYER_COLLISION_RADIUS, y: ARENA.height - PLAYER_COLLISION_RADIUS },
-    ],
-    [
-      "bottom-right",
-      { x: 1, y: 1 },
-      {
-        x: ARENA.width - PLAYER_COLLISION_RADIUS,
-        y: ARENA.height - PLAYER_COLLISION_RADIUS,
-      },
-    ],
+    ["top-left", { x: -1, y: -1 }, { x: -528, y: -388 }],
+    ["top-right", { x: 1, y: -1 }, { x: 888, y: -388 }],
+    ["bottom-left", { x: -1, y: 1 }, { x: -528, y: 1028 }],
+    ["bottom-right", { x: 1, y: 1 }, { x: 888, y: 1028 }],
   ])("clamps movement at the %s corner", (_corner, intent, expected) => {
     const state = createInitialRuntimeState();
 
-    expect(calculateNextPlayerPosition(state.player, intent, 10)).toEqual(
-      expected,
-    );
+    expect(
+      calculateNextPlayerPosition(state.player, intent, 10, bounds),
+    ).toEqual(expected);
+  });
+
+  it("uses the supplied bounds and the player's own radius", () => {
+    const { player } = createInitialRuntimeState();
+    player.collisionRadius = 16;
+
+    expect(
+      calculateNextPlayerPosition(player, { x: 1, y: -1 }, 10, {
+        x: 100,
+        y: 200,
+        width: 160,
+        height: 240,
+      }),
+    ).toEqual({ x: 244, y: 216 });
   });
 
   it("clamps a large displacement across multiple bounds", () => {
@@ -163,11 +144,9 @@ describe("calculateNextPlayerPosition", () => {
         state.player,
         { x: Number.MAX_VALUE, y: -Number.MAX_VALUE },
         Number.MAX_VALUE,
+        bounds,
       ),
-    ).toEqual({
-      x: ARENA.width - PLAYER_COLLISION_RADIUS,
-      y: PLAYER_COLLISION_RADIUS,
-    });
+    ).toEqual({ x: 888, y: -388 });
   });
 
   it("treats non-finite intention as zero movement", () => {
@@ -178,6 +157,7 @@ describe("calculateNextPlayerPosition", () => {
         state.player,
         { x: Number.POSITIVE_INFINITY, y: -1 },
         1,
+        bounds,
       ),
     ).toEqual(state.player.position);
   });
@@ -191,6 +171,7 @@ describe("calculateNextPlayerPosition", () => {
       singleStep.player,
       intent,
       1,
+      bounds,
     );
 
     for (const deltaSeconds of [0.1, 0.2, 0.3, 0.4]) {
@@ -198,6 +179,7 @@ describe("calculateNextPlayerPosition", () => {
         groupedSteps.player,
         intent,
         deltaSeconds,
+        bounds,
       );
     }
 
@@ -217,7 +199,12 @@ describe("calculateNextPlayerPosition", () => {
     const state = createInitialRuntimeState();
 
     expect(
-      calculateNextPlayerPosition(state.player, { x: 1, y: -1 }, deltaSeconds),
+      calculateNextPlayerPosition(
+        state.player,
+        { x: 1, y: -1 },
+        deltaSeconds,
+        bounds,
+      ),
     ).toEqual(state.player.position);
   });
 });

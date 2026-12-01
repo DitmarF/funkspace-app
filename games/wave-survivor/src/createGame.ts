@@ -2,6 +2,7 @@ import type { GameController } from "./GameController.js";
 import type { GameMountOptions } from "./GameMountOptions.js";
 import { GameControllerImpl } from "./application/GameControllerImpl.js";
 import { GameRuntimeSession } from "./application/GameRuntimeSession.js";
+import { PROTOTYPE_WORLD } from "./domain/arena/WorldDefinition.js";
 import { createInitialRuntimeState } from "./domain/state/RuntimeState.js";
 import { BrowserInputInterruptionGuard } from "./infrastructure/input/BrowserInputInterruptionGuard.js";
 import { BrowserKeyboardInput } from "./infrastructure/input/BrowserKeyboardInput.js";
@@ -44,7 +45,7 @@ export function createGame(options?: GameMountOptions): GameController {
     ? new BrowserInputInterruptionGuard(deviceInput)
     : deviceInput;
   const session = new GameRuntimeSession(
-    createInitialRuntimeState(),
+    createInitialRuntimeState(PROTOTYPE_WORLD),
     input,
     presentation,
     new SeededRandomSource(

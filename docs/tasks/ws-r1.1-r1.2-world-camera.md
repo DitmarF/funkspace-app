@@ -2,7 +2,7 @@
 
 ## Task metadata
 
-- **Status:** Ready for a separate implementation instruction.
+- **Status:** R1.1 geometry complete. R1.2 and the combined playable checkpoint are pending.
 - **Task group or epic:** [WS-R1](../features/wave-survivor-delivery-plan.md#ws-r1-build-the-larger-world-and-centered-camera).
 - **Owner:** Dimi owns product acceptance and physical-device observations. The implementing agent owns the code, automated measurements and evidence.
 - **Last updated:** 2026-12-01.
@@ -107,4 +107,39 @@ FS_CI_SUITE=demo FS_CI_PHASE_OUTPUT="$WS_R1_PHASE_OUTPUT" PLAYWRIGHT_BROWSERS_PA
 
 ## Completion record
 
-This brief is the WS-R0.4 handoff. Implementation evidence is pending a separately authorized R1.1–R1.2 task. That task records its revision, actual diff, passing and missing evidence for each criterion and the explicit handoff to R1.3–R1.4.
+### R1.1 geometry phase
+
+#### Files changed
+
+- Game geometry in `domain/arena/{Arena,WorldDefinition,WorldView}.ts`, movement in `domain/movement/PlayerMovement.ts`, and runtime initialization and wiring in `domain/state/RuntimeState.ts`, `application/GameRuntimeSession.ts`, and `createGame.ts`.
+- Internal Domain exports and explicit encounter bounds in `domain/enemies/{BossEntry,ChargerBoss}.ts`.
+- Tests for world definition, view transforms, player movement, runtime initialization, and session movement and replay.
+
+#### Main decisions
+
+The former 360 × 640 arena served as the player movement limit and start reference, the Canvas and input layout, and the base region for spawning, activation, cleanup, and charger geometry. `LEGACY_ENCOUNTER_BOUNDS` now names that encounter region. The existing Canvas, aspect fit, and joystick still draw or measure the original presentation.
+
+[`PROTOTYPE_WORLD`](../../games/wave-survivor/src/domain/arena/WorldDefinition.ts) defines the 1,440 × 1,440 world at (−540, −400), start (180, 320), radius 12, logical view area 230,400, and supported aspect band 9:16 through 16:9. The definition validates extents, clearance for the entire player circle, and the logical view settings. Initialization and Replay share the immutable definition, and the fixed update uses its bounds for radius-aware movement.
+
+R1.2 should use these entry points:
+
+1. In [`createGame.ts`](../../games/wave-survivor/src/createGame.ts), supply the same `PROTOTYPE_WORLD` to the Canvas adapter that initializes the session. Use `world.bounds` for the legal edge and `world.view` for the view settings.
+2. Measure the viewport in the browser adapter. For a finite positive width-to-height ratio, call [`calculateLogicalViewSize(world.view, availableAspect)`](../../games/wave-survivor/src/domain/arena/WorldView.ts). Feed its width and height into CSS fit. Keep CSS and backing-buffer calculations at the adapter.
+3. Use `createCenteredView({ x: snapshot.playerX, y: snapshot.playerY }, size)` for the world-space view rectangle. Translate the Canvas world pass by `(-view.x, -view.y)`. The same module exports `worldToView(position, view)` and `viewToWorld(position, view)` for explicit point projections. Use the logical size and fitted CSS rect for the screen pass and joystick layout.
+
+#### Validation performed
+
+Tested the R1.1 diff based on `5815dd64aceda9f9244bbd1d8932223d91dbe8f9` in an isolated local checkout with Node 22.22.0 and pnpm 10.30.3.
+
+| Command                                                                                                                                                         | Result                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `pnpm -F @funkspace/wave-survivor typecheck`                                                                                                                    | Pass                            |
+| `pnpm -F @funkspace/wave-survivor test --no-cache`                                                                                                              | Pass, 965 tests across 60 files |
+| `pnpm exec eslint --config frontend/eslint.config.mjs games/wave-survivor/src games/wave-survivor/demo/main.js e2e/wave-survivor/demo.spec.ts --max-warnings=0` | Pass                            |
+| `git diff --check`                                                                                                                                              | Pass                            |
+
+Automated geometry tests cover invalid configurations, all edges and corners, and inverse transforms. In portrait, the top-left legal center (−528, −388) maps to (180, 320). The session fixture ran the same 100 fixed ticks with portrait, landscape, and capped-wide logical views. All three produced 200 units of displacement at 120 units/s, the same elapsed time, and first contact at 24 units on tick 12. Replay restored the configured start and reproduced the shifted boundary.
+
+#### Remaining risks or follow-up work
+
+The Canvas still displays the original arena, and player movement can leave that visible rectangle until R1.2 applies the camera. R1.2 owns the mounted resize, draw, and input evidence and the six-check combined checkpoint above. The geometry evidence is automated. MacBook and Xperia playability observations are pending. R1.3 and R1.4 own adoption of the larger world for encounters.

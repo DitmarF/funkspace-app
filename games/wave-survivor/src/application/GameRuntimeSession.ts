@@ -11,7 +11,7 @@ import type {
 } from "../domain/GamePresentationPort.js";
 import type { MovementInputPort } from "../domain/MovementInputPort.js";
 import type { RandomSource } from "../domain/RandomSource.js";
-import { VISIBLE_ARENA_BOUNDS } from "../domain/arena/index.js";
+import { LEGACY_ENCOUNTER_BOUNDS } from "../domain/arena/Arena.js";
 import {
   advanceChargerBoss,
   getBossActionTelegraph,
@@ -87,13 +87,13 @@ import {
 } from "../domain/waves/index.js";
 
 const ENEMY_DESPAWN_BOUNDS = createEnemyDespawnBounds(
-  VISIBLE_ARENA_BOUNDS,
+  LEGACY_ENCOUNTER_BOUNDS,
   BASIC_ENEMY_DEFINITION,
   ENTRY_LEAD_SECONDS,
   DESPAWN_EXTRA_MARGIN,
 );
 const PROJECTILE_DESPAWN_BOUNDS = expandBoundsByOffset(
-  VISIBLE_ARENA_BOUNDS,
+  LEGACY_ENCOUNTER_BOUNDS,
   BASIC_ATTACK_DEFINITION.projectileDespawnMargin,
 );
 const UPGRADE_OPTION_COUNT = 3;
@@ -257,7 +257,7 @@ export class GameRuntimeSession {
     this.resetMovementInput();
     this.spawnRandomSource.reset();
     this.upgradeRandomSource.reset();
-    this.state = createInitialRuntimeState();
+    this.state = createInitialRuntimeState(this.state.world);
     this.completionPublished = false;
     this.state.phase = "playing";
     this.lastStatusSnapshot = null;
@@ -284,6 +284,7 @@ export class GameRuntimeSession {
       this.state.player,
       movementIntent,
       deltaSeconds,
+      this.state.world.bounds,
       getEffectiveMovementSpeedUnitsPerSecond(
         this.state.player.movementSpeedUnitsPerSecond,
         this.state.upgrades,
@@ -304,7 +305,7 @@ export class GameRuntimeSession {
       deltaSeconds,
       playerFrom,
     );
-    this.activateEnemiesIntersectingVisibleArena();
+    this.activateEnemiesIntersectingLegacyEncounter();
     this.removeInvalidEscapedOrExpiredEnemies(nextSimulationTimeSeconds);
     this.emitBasicProjectileIfReady(nextSimulationTimeSeconds);
     finalBossDefeated =
@@ -429,7 +430,7 @@ export class GameRuntimeSession {
     if (!request || !this.isSupportedSpawnRequest(request)) return;
 
     const candidate = tryCreateFairEnemySpawnCandidate(
-      VISIBLE_ARENA_BOUNDS,
+      LEGACY_ENCOUNTER_BOUNDS,
       BASIC_ENEMY_DEFINITION,
       ENTRY_LEAD_SECONDS,
       this.state.player.position,
@@ -503,7 +504,7 @@ export class GameRuntimeSession {
     return sweptBossContactIds;
   }
 
-  private activateEnemiesIntersectingVisibleArena(): void {
+  private activateEnemiesIntersectingLegacyEncounter(): void {
     for (const enemy of this.state.enemies) {
       if (!isEnemyStateValid(enemy)) continue;
       if (enemy.kind === "charger" && enemy.entryStartedAtSeconds !== null)
@@ -511,7 +512,7 @@ export class GameRuntimeSession {
 
       enemy.phase = getEnemyPhaseAfterBoundsIntersection(
         enemy,
-        VISIBLE_ARENA_BOUNDS,
+        LEGACY_ENCOUNTER_BOUNDS,
       );
     }
   }

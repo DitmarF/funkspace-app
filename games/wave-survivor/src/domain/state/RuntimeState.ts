@@ -1,4 +1,7 @@
-import { ARENA } from "../arena/index.js";
+import {
+  PROTOTYPE_WORLD,
+  type WorldDefinition,
+} from "../arena/WorldDefinition.js";
 import type { EnemyState } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
 import {
@@ -17,8 +20,6 @@ import {
   PROVISIONAL_RUN_DEFINITION,
   type WaveScheduleProgress,
 } from "../waves/index.js";
-
-export const PLAYER_COLLISION_RADIUS = 12;
 
 /** Initial movement tuning value; subject to playtesting and balance changes. */
 export const PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND = 120;
@@ -50,6 +51,7 @@ export interface PlayerState {
 
 /** Minimal deterministic state owned by one Wave Survivor game session. */
 export interface RuntimeState {
+  readonly world: WorldDefinition;
   /** Single lifecycle authority for the current game session. */
   phase: RuntimePhase;
   /** Committed once at completion; frozen and detached from mutable run state. */
@@ -70,18 +72,18 @@ export interface RuntimeState {
 }
 
 /** Create a fresh session ready to be owned by the application controller. */
-export function createInitialRuntimeState(): RuntimeState {
+export function createInitialRuntimeState(
+  world: WorldDefinition = PROTOTYPE_WORLD,
+): RuntimeState {
   return {
+    world,
     phase: "idle",
     result: null,
     simulationTimeSeconds: 0,
     movementIntent: ZERO_MOVEMENT_INTENT,
     player: {
-      position: {
-        x: ARENA.width / 2,
-        y: ARENA.height / 2,
-      },
-      collisionRadius: PLAYER_COLLISION_RADIUS,
+      position: { ...world.playerStart },
+      collisionRadius: world.playerCollisionRadius,
       movementSpeedUnitsPerSecond: PROVISIONAL_PLAYER_SPEED_UNITS_PER_SECOND,
       maximumHealth: PROVISIONAL_PLAYER_MAXIMUM_HEALTH,
       currentHealth: PROVISIONAL_PLAYER_MAXIMUM_HEALTH,

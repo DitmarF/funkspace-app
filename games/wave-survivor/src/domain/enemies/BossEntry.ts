@@ -1,4 +1,4 @@
-import { ARENA, VISIBLE_ARENA_BOUNDS } from "../arena/index.js";
+import { LEGACY_ENCOUNTER_BOUNDS } from "../arena/Arena.js";
 import {
   calculateEnemySpawnOffset,
   createEnemyDespawnBounds,
@@ -12,16 +12,19 @@ import type { ChargerBossState } from "./EnemyState.js";
 
 /** Provisional top-center entry: longer than the normal 0.75s lead. */
 export const BOSS_ENTRY_LEAD_SECONDS = 1.5;
+const ENTRY_CENTER_X =
+  LEGACY_ENCOUNTER_BOUNDS.x + LEGACY_ENCOUNTER_BOUNDS.width / 2;
 const ENTRY_OFFSET = calculateEnemySpawnOffset(
   CHARGER_BOSS_DEFINITION.collisionRadius,
   CHARGER_BOSS_DEFINITION.movementSpeedUnitsPerSecond,
   BOSS_ENTRY_LEAD_SECONDS,
 );
+const ENTRY_START_Y = LEGACY_ENCOUNTER_BOUNDS.y - ENTRY_OFFSET;
 export const BOSS_ENTRY_DURATION_SECONDS =
   (ENTRY_OFFSET + CHARGER_BOSS_DEFINITION.collisionRadius) /
   CHARGER_BOSS_DEFINITION.movementSpeedUnitsPerSecond;
 export const BOSS_DESPAWN_BOUNDS = createEnemyDespawnBounds(
-  VISIBLE_ARENA_BOUNDS,
+  LEGACY_ENCOUNTER_BOUNDS,
   CHARGER_BOSS_DEFINITION,
   BOSS_ENTRY_LEAD_SECONDS,
   DESPAWN_EXTRA_MARGIN,
@@ -39,8 +42,8 @@ export function createEnteringBoss(
     throw new RangeError("Boss entry requires finite gameplay time.");
   }
   const boss = createChargerBossState(id, {
-    x: ARENA.width / 2,
-    y: -ENTRY_OFFSET,
+    x: ENTRY_CENTER_X,
+    y: ENTRY_START_Y,
   });
   boss.entryStartedAtSeconds = simulationTimeSeconds;
   return boss;
@@ -63,9 +66,9 @@ export function advanceBossEntry(
     simulationTimeSeconds - boss.entryStartedAtSeconds,
   );
   boss.position = {
-    x: ARENA.width / 2,
+    x: ENTRY_CENTER_X,
     y:
-      -ENTRY_OFFSET +
+      ENTRY_START_Y +
       elapsed * CHARGER_BOSS_DEFINITION.movementSpeedUnitsPerSecond,
   };
   if (elapsed >= BOSS_ENTRY_DURATION_SECONDS) {

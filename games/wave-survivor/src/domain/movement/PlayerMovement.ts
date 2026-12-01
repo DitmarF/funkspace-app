@@ -1,29 +1,20 @@
-import { ARENA } from "../arena/index.js";
+import { clampCircleCenterToBounds, type Bounds } from "../arena/Arena.js";
 import type { LogicalPosition } from "../geometry/index.js";
 import type { PlayerState } from "../state/RuntimeState.js";
 import { createMovementIntent, type MovementIntent } from "./MovementIntent.js";
 
-function clampPlayerPosition(
-  position: LogicalPosition,
-  radius: number,
-): LogicalPosition {
-  return {
-    x: Math.max(radius, Math.min(ARENA.width - radius, position.x)),
-    y: Math.max(radius, Math.min(ARENA.height - radius, position.y)),
-  };
-}
-
 /**
- * Calculate one deterministic player movement step in logical arena units.
+ * Calculate one deterministic player movement step in world units.
  *
  * The input intention is constrained at the Domain boundary. Invalid or
  * non-positive deltas produce no displacement, while the returned center is
- * always clamped far enough from each arena edge to contain the player circle.
+ * always clamped far enough from each world edge to contain the player circle.
  */
 export function calculateNextPlayerPosition(
   player: Readonly<PlayerState>,
   movementIntent: MovementIntent,
   deltaSeconds: number,
+  worldBounds: Bounds,
   movementSpeedUnitsPerSecond = player.movementSpeedUnitsPerSecond,
 ): LogicalPosition {
   const safeDeltaSeconds =
@@ -31,7 +22,7 @@ export function calculateNextPlayerPosition(
   const safeIntent = createMovementIntent(movementIntent.x, movementIntent.y);
   const travelDistance = movementSpeedUnitsPerSecond * safeDeltaSeconds;
 
-  return clampPlayerPosition(
+  return clampCircleCenterToBounds(
     {
       x:
         safeIntent.x === 0
@@ -43,5 +34,6 @@ export function calculateNextPlayerPosition(
           : player.position.y + safeIntent.y * travelDistance,
     },
     player.collisionRadius,
+    worldBounds,
   );
 }

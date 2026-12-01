@@ -5,7 +5,16 @@ import type {
   GamePresentationPort,
   GameRenderSnapshot,
 } from "../domain/GamePresentationPort.js";
-import { VISIBLE_ARENA_BOUNDS } from "../domain/arena/index.js";
+import { createBounds, VISIBLE_ARENA_BOUNDS } from "../domain/arena/index.js";
+import {
+  createWorldDefinition,
+  PROTOTYPE_WORLD,
+} from "../domain/arena/WorldDefinition.js";
+import {
+  calculateLogicalViewSize,
+  createCenteredView,
+  worldToView,
+} from "../domain/arena/WorldView.js";
 import {
   BASIC_ATTACK_DEFINITION,
   PROVISIONAL_PLAYER_INVULNERABILITY_DURATION_SECONDS,
@@ -43,6 +52,7 @@ import {
   isWaveComplete,
   PROVISIONAL_EPIC_5_WAVES,
 } from "../domain/waves/index.js";
+import { FIXED_SIMULATION_STEP_SECONDS } from "../infrastructure/loop/FixedStepLoop.js";
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
@@ -212,6 +222,83 @@ function addProjectile(
   state.nextProjectileId = Math.max(state.nextProjectileId, id + 1);
 }
 
+describe("GameRuntimeSession world movement", () => {
+  it("keeps fixed-tick movement, contact and time identical across logical views", () => {
+    const ticks = 100;
+    const contactTick = 12;
+    const deltaSeconds = FIXED_SIMULATION_STEP_SECONDS;
+    const { x: startX, y: startY } = PROTOTYPE_WORLD.playerStart;
+    const contactDistance =
+      PROTOTYPE_WORLD.playerCollisionRadius +
+      BASIC_ENEMY_DEFINITION.collisionRadius;
+    const enemyX = startX + 24 + contactDistance;
+
+    function runTrace(availableAspect: number): GameRenderSnapshot[] {
+      const state = createInitialRuntimeState();
+      configureNonDueTestWave(state);
+      state.nextAttackAtSeconds = 10;
+      const enemy = createBasicEnemyState(state.nextEnemyId, {
+        x: enemyX,
+        y: startY,
+      });
+      state.enemies.push({
+        ...enemy,
+        phase: "active",
+        movementSpeedUnitsPerSecond: 0,
+      });
+      state.nextEnemyId += 1;
+      const input = new ControlledMovementInput();
+      input.movementIntent = createMovementIntent(1, 0);
+      const size = calculateLogicalViewSize(state.world.view, availableAspect);
+      const snapshots: GameRenderSnapshot[] = [];
+      const session = new GameRuntimeSession(
+        state,
+        input,
+        {
+          render(snapshot) {
+            const player = { x: snapshot.playerX, y: snapshot.playerY };
+            const view = createCenteredView(player, size);
+            const centeredPlayer = worldToView(player, view);
+            expect(centeredPlayer.x).toBeCloseTo(size.width / 2);
+            expect(centeredPlayer.y).toBeCloseTo(size.height / 2);
+            snapshots.push(snapshot);
+          },
+          setTheme: () => {},
+          destroy: () => {},
+        },
+        new SeededRandomSource(42),
+        new SeededRandomSource(84),
+      );
+      session.start();
+      for (let tick = 0; tick < ticks; tick += 1) {
+        session.fixedUpdate(deltaSeconds);
+        session.render();
+      }
+      return snapshots;
+    }
+
+    const portrait = runTrace(9 / 16);
+    expect(runTrace(16 / 9)).toEqual(portrait);
+    expect(runTrace(32 / 9)).toEqual(portrait);
+
+    const end = portrait[ticks - 1]!;
+    const displacement = end.playerX - startX;
+    expect(displacement).toBe(200);
+    expect(end.playerY).toBe(startY);
+    expect(end.simulationTimeSeconds).toBeCloseTo(ticks * deltaSeconds);
+    expect(displacement / end.simulationTimeSeconds).toBeCloseTo(120);
+
+    const beforeContact = portrait[contactTick - 2]!;
+    const atContact = portrait[contactTick - 1]!;
+    expect(beforeContact.enemies[0]!.x - beforeContact.playerX).toBe(
+      contactDistance + 2,
+    );
+    expect(beforeContact.playerCurrentHealth).toBe(3);
+    expect(atContact.enemies[0]!.x - atContact.playerX).toBe(contactDistance);
+    expect(atContact.playerCurrentHealth).toBe(2);
+  });
+});
+
 describe("GameRuntimeSession loss transition", () => {
   it("enters lost once after lethal contact and freezes all progression", () => {
     const state = createInitialRuntimeState();
@@ -313,6 +400,32 @@ describe("GameRuntimeSession loss transition", () => {
 });
 
 describe("GameRuntimeSession complete restart reset", () => {
+  it("replays from the configured start with the same shifted world", () => {
+    const world = createWorldDefinition({
+      ...PROTOTYPE_WORLD,
+      bounds: createBounds(-800, -300, 400, 400),
+      playerStart: { x: -780, y: 40 },
+    });
+    const state = createInitialRuntimeState(world);
+    const { session, input } = createSession(state, new SeededRandomSource(42));
+
+    expect(state.player.position).toEqual({ x: -780, y: 40 });
+    input.movementIntent = createMovementIntent(-1, 0);
+    session.fixedUpdate(0.1);
+    expect(state.player.position).toEqual({ x: -788, y: 40 });
+
+    session.restart();
+
+    const replay = readOwnedRuntimeState(session);
+    expect(replay.world).toBe(world);
+    expect(replay.player.position).toEqual({ x: -780, y: 40 });
+    expect(replay.simulationTimeSeconds).toBe(0);
+    expect(input.movementIntent).toBe(ZERO_MOVEMENT_INTENT);
+    input.movementIntent = createMovementIntent(-1, 0);
+    session.fixedUpdate(0.1);
+    expect(replay.player.position).toEqual(state.player.position);
+  });
+
   it("replaces every transient field from the initial-state source", () => {
     const input = new ControlledMovementInput();
     const randomSource = new SequenceRandomSource([BOTTOM_CENTER_DISTANCE]);
