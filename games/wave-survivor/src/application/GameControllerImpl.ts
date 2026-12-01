@@ -67,6 +67,10 @@ export class GameControllerImpl implements GameController {
     return this.session?.selectWeapon(kind) ?? false;
   }
 
+  requestDash(): boolean {
+    return this.session?.requestDash() ?? false;
+  }
+
   setTheme(theme: GameTheme): void {
     this.session?.setTheme(theme);
   }

@@ -23,6 +23,9 @@ export interface GameController {
   /** Queue a weapon selection for the next playing step. Returns false if rejected. */
   selectWeapon(kind: WeaponKind): boolean;
 
+  /** Queue one Dash request for the next playing step. Returns false if rejected. */
+  requestDash(): boolean;
+
   /** Apply resolved host theme values without reading portfolio state. */
   setTheme(theme: GameTheme): void;
 

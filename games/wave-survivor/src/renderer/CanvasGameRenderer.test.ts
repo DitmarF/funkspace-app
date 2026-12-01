@@ -524,6 +524,32 @@ describe("CanvasGameRenderer", () => {
     expectCommittedSector(102, -140);
   });
 
+  it("shows the initial Dash direction alongside the separate knife marker", () => {
+    const { canvas, container, context, strokeStyles } = createCanvas(360, 640);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+
+    renderer.render(
+      createRenderSnapshot({
+        phase: "idle",
+        joystick: null,
+        dashFacing: { x: 1, y: 0 },
+        knifeFacing: { x: 0, y: -1 },
+      }),
+    );
+
+    expect(context.moveTo).toHaveBeenNthCalledWith(1, 180, 323);
+    expect(context.lineTo).toHaveBeenNthCalledWith(1, 186, 320);
+    expect(context.lineTo).toHaveBeenNthCalledWith(2, 180, 317);
+    expect(context.moveTo).toHaveBeenNthCalledWith(2, 180, 305);
+    expect(context.lineTo).toHaveBeenNthCalledWith(3, 180, 299);
+    expect(strokeStyles).toContain(initialTheme.colors.background);
+    expect(context.stroke).toHaveBeenCalledTimes(2);
+  });
+
   it("shows a right-facing knife marker before the first swing", () => {
     const { canvas, container, context } = createCanvas(360, 640);
     const renderer = new CanvasGameRenderer({

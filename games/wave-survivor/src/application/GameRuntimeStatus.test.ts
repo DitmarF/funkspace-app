@@ -13,8 +13,9 @@ import { ZeroMovementInput } from "../infrastructure/input/ZeroMovementInput.js"
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
-const INITIAL_WEAPON_STATUS = {
+const INITIAL_COMBAT_STATUS = {
   selectedWeapon: "gun",
+  dashReady: true,
   gunAmmo: { rounds: 10, capacity: 10, isReloading: false },
   shotgunAmmo: { rounds: 2, capacity: 2, isReloading: false },
 } as const;
@@ -57,7 +58,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 0,
-      ...INITIAL_WEAPON_STATUS,
+      ...INITIAL_COMBAT_STATUS,
     });
     expect(Object.isFrozen(statuses[0])).toBe(true);
     expect(Object.isFrozen(statuses[0]?.gunAmmo)).toBe(true);
@@ -91,7 +92,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 2,
       maximumHealth: 3,
       killCount: 0,
-      ...INITIAL_WEAPON_STATUS,
+      ...INITIAL_COMBAT_STATUS,
     });
   });
 
@@ -111,7 +112,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 1,
-      ...INITIAL_WEAPON_STATUS,
+      ...INITIAL_COMBAT_STATUS,
     });
   });
 
@@ -163,7 +164,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 0,
       maximumHealth: 3,
       killCount: 0,
-      ...INITIAL_WEAPON_STATUS,
+      ...INITIAL_COMBAT_STATUS,
     });
 
     expect(session.selectWeapon("knife")).toBe(false);
@@ -176,7 +177,7 @@ describe("GameRuntimeSession discrete status", () => {
       currentHealth: 3,
       maximumHealth: 3,
       killCount: 0,
-      ...INITIAL_WEAPON_STATUS,
+      ...INITIAL_COMBAT_STATUS,
     });
   });
 

@@ -15,6 +15,7 @@ import {
 } from "../combat/WeaponDefinition.js";
 import type { EnemyState } from "../enemies/index.js";
 import type { LogicalPosition } from "../geometry/index.js";
+import { INITIAL_DASH_DIRECTION, type DashBurst } from "../movement/Dash.js";
 import {
   ZERO_MOVEMENT_INTENT,
   type MovementIntent,
@@ -69,6 +70,9 @@ export interface RuntimeState {
   result: RunResult | null;
   simulationTimeSeconds: number;
   movementIntent: MovementIntent;
+  lastMovementDirection: Readonly<LogicalPosition>;
+  activeDash: DashBurst | null;
+  dashReadyAtSeconds: number;
   player: PlayerState;
   upgrades: Readonly<RunUpgradeState>;
   pendingUpgradeOptionIds: readonly UpgradeId[];
@@ -102,6 +106,9 @@ export function createInitialRuntimeState(
     result: null,
     simulationTimeSeconds: 0,
     movementIntent: ZERO_MOVEMENT_INTENT,
+    lastMovementDirection: INITIAL_DASH_DIRECTION,
+    activeDash: null,
+    dashReadyAtSeconds: 0,
     player: {
       position: { ...world.playerStart },
       collisionRadius: world.playerCollisionRadius,

@@ -32,6 +32,7 @@ async function openDemo(
           const status = () => onStatusChange({ phase, waveNumber,
             currentHealth: 3, maximumHealth: 3, killCount: 4,
             selectedWeapon: "gun",
+            dashReady: true,
             gunAmmo: { rounds: 10, capacity: 10, isReloading: false },
             shotgunAmmo: { rounds: 2, capacity: 2, isReloading: false } });
           status();
@@ -73,6 +74,7 @@ async function openDemo(
             pause() { if (phase === "playing") { phase = "paused"; status(); } },
             resume() { if (phase === "paused") { phase = "playing"; status(); } },
             selectWeapon() { return false; },
+            requestDash() { return false; },
             setTheme() {}, destroy() {}
           };
         }

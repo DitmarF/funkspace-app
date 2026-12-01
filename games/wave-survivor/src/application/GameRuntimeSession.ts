@@ -61,8 +61,18 @@ import {
   shouldRetainEnemyWithinBounds,
   transitionEnemyToDying,
 } from "../domain/enemies/index.js";
+import {
+  advanceDashBurst,
+  createDashBurst,
+  DASH_RECHARGE_SECONDS,
+  INITIAL_DASH_DIRECTION,
+  resolveDashDirection,
+} from "../domain/movement/Dash.js";
 import { calculateNextPlayerPosition } from "../domain/movement/PlayerMovement.js";
-import { ZERO_MOVEMENT_INTENT } from "../domain/movement/index.js";
+import {
+  type MovementIntent,
+  ZERO_MOVEMENT_INTENT,
+} from "../domain/movement/index.js";
 import {
   createProjectileState,
   isProjectileStateValid,
@@ -109,6 +119,8 @@ import {
 
 const UPGRADE_OPTION_COUNT = 3;
 const KNIFE_SWEEP_CUE_SECONDS = 0.15;
+// Fixed steps accumulate rounding error over the recharge interval.
+const DASH_RECHARGE_EPSILON_SECONDS = 1e-10;
 const ATTACK_DEFINITIONS = {
   gun: GUN_DEFINITION,
   knife: KNIFE_DEFINITION,
@@ -125,6 +137,8 @@ export class GameRuntimeSession {
     readonly kind: WeaponKind;
     readonly inputGeneration: number | undefined;
   } | null = null;
+  private pendingDash: { readonly inputGeneration: number | undefined } | null =
+    null;
   private readonly referenceViewSize: LogicalViewSize;
   private readonly enemyDespawnBounds: Bounds;
   private readonly projectileDespawnBounds: Bounds;
@@ -215,6 +229,22 @@ export class GameRuntimeSession {
 
     this.pendingWeaponSelection =
       kind === this.state.selectedWeapon ? null : { kind, inputGeneration };
+    return true;
+  }
+
+  requestDash(): boolean {
+    if (
+      this.destroyed ||
+      this.state.phase !== "playing" ||
+      !this.input ||
+      !this.dashReady
+    ) {
+      return false;
+    }
+
+    const inputGeneration = this.input.readActionInputGeneration?.();
+    if (inputGeneration === null) return false;
+    this.pendingDash = { inputGeneration };
     return true;
   }
 
@@ -331,26 +361,35 @@ export class GameRuntimeSession {
 
     const selection = this.pendingWeaponSelection;
     this.pendingWeaponSelection = null;
-    if (
-      selection &&
-      selection.inputGeneration === this.input.readActionInputGeneration?.()
-    ) {
+    const dashRequest = this.pendingDash;
+    this.pendingDash = null;
+    const inputGeneration =
+      selection || dashRequest
+        ? this.input.readActionInputGeneration?.()
+        : null;
+    if (selection && selection.inputGeneration === inputGeneration) {
       this.state.selectedWeapon = selection.kind;
     }
 
-    const movementIntent = this.input.readMovementIntent();
     const playerFrom = this.state.player.position;
-    this.state.movementIntent = movementIntent;
-    this.state.player.position = calculateNextPlayerPosition(
-      this.state.player,
-      movementIntent,
+    const dashStep = this.advancePlayerMovement(
+      this.input.readMovementIntent(),
       deltaSeconds,
-      this.state.world.bounds,
-      getEffectiveMovementSpeedUnitsPerSecond(
-        this.state.player.movementSpeedUnitsPerSecond,
-        this.state.upgrades,
-      ),
+      dashRequest !== null && dashRequest.inputGeneration === inputGeneration,
     );
+
+    // Keep the landing position for the rest of this step. Both immunity
+    // windows must have ended before a charger sweep can count as a hit.
+    let contactStartFraction: number | null = 0;
+    if (dashStep) {
+      contactStartFraction = dashStep.burst
+        ? null
+        : Math.max(
+            dashStep.immuneSeconds,
+            this.state.player.invulnerableUntilSeconds -
+              this.state.simulationTimeSeconds,
+          ) / deltaSeconds;
+    }
     const awareness = createCenteredView(
       this.state.player.position,
       this.presentation?.readLogicalViewSize?.() ?? this.referenceViewSize,
@@ -372,8 +411,9 @@ export class GameRuntimeSession {
     );
     const sweptBossContactIds = this.moveEnemiesTowardPlayer(
       deltaSeconds,
-      playerFrom,
+      dashStep ? this.state.player.position : playerFrom,
       awareness,
+      contactStartFraction,
     );
     this.activateEnteringEnemies(awareness, nextSimulationTimeSeconds);
     this.removeInvalidEscapedOrExpiredEnemies(nextSimulationTimeSeconds);
@@ -393,18 +433,24 @@ export class GameRuntimeSession {
     ) {
       this.state.activeKnifeSweep = null;
     }
-    finalBossDefeated =
-      this.commitAutomaticAttackIfReady(awareness, nextSimulationTimeSeconds) ||
-      finalBossDefeated;
+    if (!dashStep) {
+      finalBossDefeated =
+        this.commitAutomaticAttackIfReady(
+          awareness,
+          nextSimulationTimeSeconds,
+        ) || finalBossDefeated;
+    }
     finalBossDefeated =
       this.updateProjectiles(deltaSeconds, nextSimulationTimeSeconds) ||
       finalBossDefeated;
     // Attack hits transition defeated enemies before contact eligibility is
     // evaluated, so a same-update defeat cannot damage the player.
-    this.resolvePlayerEnemyContact(
-      nextSimulationTimeSeconds,
-      sweptBossContactIds,
-    );
+    if (contactStartFraction !== null) {
+      this.resolvePlayerEnemyContact(
+        nextSimulationTimeSeconds,
+        sweptBossContactIds,
+      );
+    }
     this.state.simulationTimeSeconds = nextSimulationTimeSeconds;
     if (this.transitionToLostIfPlayerDefeated()) {
       return;
@@ -493,10 +539,14 @@ export class GameRuntimeSession {
       playerCollisionRadius: this.state.player.collisionRadius,
       playerCurrentHealth: this.state.player.currentHealth,
       playerMaximumHealth,
-      isPlayerInvulnerable: isPlayerInvulnerable(
-        this.state.player,
-        this.state.simulationTimeSeconds,
-      ),
+      isPlayerInvulnerable:
+        this.state.activeDash !== null ||
+        isPlayerInvulnerable(
+          this.state.player,
+          this.state.simulationTimeSeconds,
+        ),
+      dashFacing:
+        this.state.activeDash?.direction ?? this.state.lastMovementDirection,
       killCount: this.state.killCount,
       enemies,
       ...(lastNormalEnemyId === undefined ? {} : { lastNormalEnemyId }),
@@ -520,6 +570,10 @@ export class GameRuntimeSession {
     if (this.destroyed) return;
     this.destroyed = true;
     this.pendingWeaponSelection = null;
+    this.pendingDash = null;
+    this.state.lastMovementDirection = INITIAL_DASH_DIRECTION;
+    this.state.activeDash = null;
+    this.state.dashReadyAtSeconds = 0;
     this.state.enemies = [];
     this.state.projectiles = [];
     this.state.activeKnifeSweep = null;
@@ -598,11 +652,57 @@ export class GameRuntimeSession {
     return true;
   }
 
+  private advancePlayerMovement(
+    movementIntent: MovementIntent,
+    deltaSeconds: number,
+    dashRequested: boolean,
+  ): ReturnType<typeof advanceDashBurst> | null {
+    const { player, world } = this.state;
+    this.state.movementIntent = movementIntent;
+    this.state.lastMovementDirection = resolveDashDirection(
+      movementIntent,
+      this.state.lastMovementDirection,
+    );
+    if (dashRequested && this.dashReady) {
+      const burst = createDashBurst(
+        player.position,
+        player.collisionRadius,
+        world.bounds,
+        this.state.lastMovementDirection,
+      );
+      if (burst) {
+        this.state.activeDash = burst;
+        this.state.dashReadyAtSeconds =
+          this.state.simulationTimeSeconds + DASH_RECHARGE_SECONDS;
+      }
+    }
+
+    if (this.state.activeDash) {
+      const dashStep = advanceDashBurst(this.state.activeDash, deltaSeconds);
+      player.position = dashStep.position;
+      this.state.activeDash = dashStep.burst;
+      return dashStep;
+    }
+
+    player.position = calculateNextPlayerPosition(
+      player,
+      movementIntent,
+      deltaSeconds,
+      world.bounds,
+      getEffectiveMovementSpeedUnitsPerSecond(
+        player.movementSpeedUnitsPerSecond,
+        this.state.upgrades,
+      ),
+    );
+    return null;
+  }
+
   /** Newly spawned enemies participate in pursuit during their spawn update. */
   private moveEnemiesTowardPlayer(
     deltaSeconds: number,
     playerFrom: Readonly<LogicalPosition>,
     awareness: Bounds,
+    contactStartFraction: number | null,
   ): ReadonlySet<number> | undefined {
     let sweptBossContactIds: Set<number> | undefined;
     for (const enemy of this.state.enemies) {
@@ -640,11 +740,13 @@ export class GameRuntimeSession {
           this.state.player.collisionRadius,
         );
         if (
+          contactStartFraction !== null &&
           doesBossSweepContactPlayer(
             segments,
             playerFrom,
             this.state.player.position,
             enemy.collisionRadius + this.state.player.collisionRadius,
+            contactStartFraction,
           )
         ) {
           sweptBossContactIds ??= new Set<number>();
@@ -1038,6 +1140,7 @@ export class GameRuntimeSession {
 
   private resetInput(): void {
     this.pendingWeaponSelection = null;
+    this.pendingDash = null;
     this.state.movementIntent = ZERO_MOVEMENT_INTENT;
     this.input?.reset();
   }
@@ -1052,6 +1155,7 @@ export class GameRuntimeSession {
     const { gunMagazine, shotgunMagazine, selectedWeapon } = this.state;
     const isGunReloading = gunMagazine.reloadAtSeconds !== null;
     const isShotgunReloading = shotgunMagazine.reloadAtSeconds !== null;
+    const dashReady = this.dashReady;
     const previous = this.lastStatusSnapshot;
     if (
       previous?.phase === this.state.phase &&
@@ -1063,7 +1167,8 @@ export class GameRuntimeSession {
       previous.gunAmmo.rounds === gunMagazine.rounds &&
       previous.gunAmmo.isReloading === isGunReloading &&
       previous.shotgunAmmo.rounds === shotgunMagazine.rounds &&
-      previous.shotgunAmmo.isReloading === isShotgunReloading
+      previous.shotgunAmmo.isReloading === isShotgunReloading &&
+      previous.dashReady === dashReady
     ) {
       return;
     }
@@ -1075,6 +1180,7 @@ export class GameRuntimeSession {
       maximumHealth,
       killCount: this.state.killCount,
       selectedWeapon,
+      dashReady,
       gunAmmo: Object.freeze({
         rounds: gunMagazine.rounds,
         capacity: GUN_DEFINITION.magazineCapacity,
@@ -1088,6 +1194,14 @@ export class GameRuntimeSession {
     });
     this.lastStatusSnapshot = snapshot;
     this.onStatusChange(snapshot);
+  }
+
+  private get dashReady(): boolean {
+    return (
+      this.state.activeDash === null &&
+      this.state.dashReadyAtSeconds - this.state.simulationTimeSeconds <=
+        DASH_RECHARGE_EPSILON_SECONDS
+    );
   }
 
   private get currentEncounterNumber(): number {

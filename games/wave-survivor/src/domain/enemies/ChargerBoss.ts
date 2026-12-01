@@ -1,5 +1,6 @@
 import {
   clampCircleCenterToBounds,
+  clipCircleTravelToBounds,
   doesCircleFitInsideBounds,
   type Bounds,
 } from "../arena/Arena.js";
@@ -88,46 +89,6 @@ export interface BossActionTelegraph {
   readonly chargePath?: BossChargePath;
 }
 
-/** Shared by actual charge movement and its warning; stops at the first wall. */
-function chargeTravel(
-  position: Readonly<LogicalPosition>,
-  direction: Readonly<LogicalPosition>,
-  radius: number,
-  maximumDistance: number,
-  bounds: Bounds,
-): {
-  readonly distance: number;
-  readonly reachesWall: boolean;
-  readonly to: LogicalPosition;
-} {
-  const { x, y } = direction;
-  const wallDistance = Math.max(
-    0,
-    Math.min(
-      x > 0
-        ? (bounds.x + bounds.width - radius - position.x) / x
-        : x < 0
-          ? (bounds.x + radius - position.x) / x
-          : Infinity,
-      y > 0
-        ? (bounds.y + bounds.height - radius - position.y) / y
-        : y < 0
-          ? (bounds.y + radius - position.y) / y
-          : Infinity,
-    ),
-  );
-  const distance = Math.min(maximumDistance, wallDistance);
-  return {
-    distance,
-    reachesWall: wallDistance <= maximumDistance,
-    to: clampCircleCenterToBounds(
-      { x: position.x + x * distance, y: position.y + y * distance },
-      radius,
-      bounds,
-    ),
-  };
-}
-
 /** Copy only presentation data; no references to mutable enemy state escape. */
 export function getBossActionTelegraph(
   boss: Readonly<ChargerBossState>,
@@ -158,7 +119,7 @@ export function getBossActionTelegraph(
     action.phase === "wind-up"
       ? CHARGER_BOSS_DEFINITION.chargeSeconds
       : secondsRemaining;
-  const travel = chargeTravel(
+  const travel = clipCircleTravelToBounds(
     boss.position,
     action.direction,
     boss.collisionRadius,
@@ -213,7 +174,7 @@ function readableChargeDistanceSquared(
   if (!doesCircleFitInsideBounds(position, collisionRadius, awareness))
     return Infinity;
 
-  const travel = chargeTravel(
+  const travel = clipCircleTravelToBounds(
     position,
     direction,
     collisionRadius,
@@ -391,7 +352,7 @@ export function advanceChargerBoss(
       );
     } else if (action.phase === "charge") {
       const speed = CHARGER_BOSS_DEFINITION.chargeSpeedUnitsPerSecond;
-      const travel = chargeTravel(
+      const travel = clipCircleTravelToBounds(
         boss.position,
         action.direction,
         boss.collisionRadius,

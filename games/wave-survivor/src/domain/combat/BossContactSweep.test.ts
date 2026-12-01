@@ -75,6 +75,46 @@ describe("focused boss contact sweep", () => {
     ).toBe(false);
   });
 
+  it("counts tangency at the first vulnerable fraction and ignores earlier contact", () => {
+    const segments = [
+      {
+        from: { x: 0, y: 0 },
+        to: { x: 64, y: 0 },
+        startFraction: 0,
+        endFraction: 1,
+      },
+    ];
+    const landing = { x: 16, y: 0 };
+    expect(
+      doesBossSweepContactPlayer(segments, landing, landing, 8, 24 / 64),
+    ).toBe(true);
+    expect(
+      doesBossSweepContactPlayer(segments, landing, landing, 8, 25 / 64),
+    ).toBe(false);
+  });
+
+  it("clips relative movement inside a later boss segment", () => {
+    const segments = [
+      {
+        from: { x: 0, y: 0 },
+        to: { x: 128, y: 0 },
+        startFraction: 0.25,
+        endFraction: 0.75,
+      },
+    ];
+    const playerFrom = { x: 64, y: 0 };
+    const playerTo = { x: 96, y: 0 };
+    expect(
+      doesBossSweepContactPlayer(segments, playerFrom, playerTo, 8, 0.5),
+    ).toBe(true);
+    expect(
+      doesBossSweepContactPlayer(segments, playerFrom, playerTo, 8, 0.625),
+    ).toBe(false);
+    expect(
+      doesBossSweepContactPlayer(segments, playerFrom, playerTo, 8, 0.875),
+    ).toBe(false);
+  });
+
   it("retains wind-up and wall recovery timing rather than sweeping one misleading chord", () => {
     const boss = createChargerBossState(1, { x: 300, y: 200 });
     boss.phase = "active";

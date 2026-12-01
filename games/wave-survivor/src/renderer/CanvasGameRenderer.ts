@@ -43,6 +43,7 @@ const BOSS_ENTRY_INWARD = {
 const ENEMY_LINE_WIDTH = 2;
 const PLAYER_INVULNERABILITY_RING_GAP = 4;
 const PLAYER_INVULNERABILITY_RING_LINE_WIDTH = 2;
+const DASH_FACING_LINE_WIDTH = 2;
 const KNIFE_CUE_LINE_WIDTH = 2;
 const KNIFE_FACING_GAP = 3;
 const KNIFE_FACING_LENGTH = 6;
@@ -225,6 +226,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
           Math.PI * 2,
         );
         context.fill();
+        this.drawDashFacing(snapshot);
         if (snapshot.isPlayerInvulnerable) {
           this.drawPlayerInvulnerabilityRing(snapshot);
         }
@@ -711,6 +713,22 @@ export class CanvasGameRenderer implements GamePresentationPort {
       playerX + knifeFacing.x * end,
       playerY + knifeFacing.y * end,
     );
+    this.context.stroke();
+  }
+
+  private drawDashFacing(snapshot: GameRenderSnapshot): void {
+    const { dashFacing, playerX, playerY, playerCollisionRadius } = snapshot;
+    if (!dashFacing || !this.context || !this.theme) return;
+
+    const { x, y } = dashFacing;
+    const halfWidth = playerCollisionRadius / 4;
+    const tipDistance = playerCollisionRadius / 2;
+    this.context.strokeStyle = this.theme.colors.background;
+    this.context.lineWidth = DASH_FACING_LINE_WIDTH;
+    this.context.beginPath();
+    this.context.moveTo(playerX - y * halfWidth, playerY + x * halfWidth);
+    this.context.lineTo(playerX + x * tipDistance, playerY + y * tipDistance);
+    this.context.lineTo(playerX + y * halfWidth, playerY - x * halfWidth);
     this.context.stroke();
   }
 

@@ -382,6 +382,41 @@ describe("game input lifecycle integration", () => {
     controller.destroy();
   });
 
+  it("discards queued Dash requests after hide or blur and accepts fresh input", () => {
+    const {
+      controller,
+      documentTarget,
+      renderPlayerX,
+      session,
+      state,
+      windowTarget,
+    } = createHarness();
+    controller.start();
+    expect(controller.requestDash()).toBe(true);
+
+    documentTarget.hidden = true;
+    expect(controller.requestDash()).toBe(false);
+    documentTarget.emit("visibilitychange");
+    documentTarget.hidden = false;
+    documentTarget.emit("visibilitychange");
+
+    session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(renderPlayerX()).toBe(180);
+    expect(state.dashReadyAtSeconds).toBe(0);
+
+    expect(controller.requestDash()).toBe(true);
+    windowTarget.emit("blur");
+    session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(renderPlayerX()).toBe(180);
+    expect(state.dashReadyAtSeconds).toBe(0);
+
+    expect(controller.requestDash()).toBe(true);
+    session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(renderPlayerX()).toBeGreaterThan(180);
+    expect(state.activeDash).not.toBeNull();
+    controller.destroy();
+  });
+
   it("clears active joystick input and presentation at the upgrade boundary", () => {
     const harness = createHarness();
     harness.controller.start();

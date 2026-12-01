@@ -921,6 +921,7 @@ describe("GameController runtime lifecycle", () => {
         playerCurrentHealth: 3,
         playerMaximumHealth: 3,
         isPlayerInvulnerable: false,
+        dashFacing: { x: 1, y: 0 },
         killCount: 0,
         enemies: [],
         projectiles: [],

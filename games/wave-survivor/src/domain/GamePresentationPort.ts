@@ -50,6 +50,7 @@ export interface GameRenderSnapshot {
   readonly playerCurrentHealth: number;
   readonly playerMaximumHealth: number;
   readonly isPlayerInvulnerable: boolean;
+  readonly dashFacing?: Readonly<LogicalPosition>;
   readonly killCount: number;
   /** The sole living normal enemy after the last scheduled spawn. */
   readonly lastNormalEnemyId?: number;

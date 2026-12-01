@@ -43,6 +43,46 @@ export function clampCircleCenterToBounds(
   };
 }
 
+/** Clip a circle's travel along a unit direction at the first wall contact. */
+export function clipCircleTravelToBounds(
+  position: Readonly<LogicalPosition>,
+  direction: Readonly<LogicalPosition>,
+  radius: number,
+  maximumDistance: number,
+  bounds: Bounds,
+): {
+  readonly distance: number;
+  readonly reachesWall: boolean;
+  readonly to: LogicalPosition;
+} {
+  const { x, y } = direction;
+  const wallDistance = Math.max(
+    0,
+    Math.min(
+      x > 0
+        ? (bounds.x + bounds.width - radius - position.x) / x
+        : x < 0
+          ? (bounds.x + radius - position.x) / x
+          : Infinity,
+      y > 0
+        ? (bounds.y + bounds.height - radius - position.y) / y
+        : y < 0
+          ? (bounds.y + radius - position.y) / y
+          : Infinity,
+    ),
+  );
+  const distance = Math.min(maximumDistance, wallDistance);
+  return {
+    distance,
+    reachesWall: wallDistance <= maximumDistance,
+    to: clampCircleCenterToBounds(
+      { x: position.x + x * distance, y: position.y + y * distance },
+      radius,
+      bounds,
+    ),
+  };
+}
+
 /** Includes a circle tangent to any of the bounds' edges. */
 export function doesCircleFitInsideBounds(
   position: Readonly<LogicalPosition>,

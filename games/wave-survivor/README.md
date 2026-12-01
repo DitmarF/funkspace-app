@@ -42,7 +42,7 @@ world units and deal 1 damage. The second volley starts a 2.5-second reload
 from unlimited reserve. Each firearm tracks its own magazine and reload.
 
 The standalone demo starts with the gun. Hosts can use the controller to
-select a weapon. The standalone control layout follows in WS-R2.7.
+select a weapon or request Dash. The standalone control layout follows in WS-R2.7.
 
 ## Current status and integration
 
@@ -459,6 +459,7 @@ const onEvent = (event: GameEvent) => {
 const game = createGame({ canvas, viewport, theme, onStatusChange, onEvent });
 game.start();
 game.selectWeapon("knife");
+game.requestDash();
 game.pause();
 game.resume();
 game.restart();
@@ -485,10 +486,24 @@ requests. A switch preserves paid recovery, each magazine and reload, and shots
 in flight. Rapid Fire shortens the recovery paid by subsequent gun shots and
 shotgun volleys. Knife recovery and reload durations use their weapon definitions.
 
+`requestDash()` queues one burst for the next playing fixed update when Dash is
+ready. Current movement sets its direction, followed by the last nonzero
+movement or the initial right-facing direction shown on the player. Dash moves
+up to 64 world units in 0.18 seconds and stops at the first wall contact. A
+successful burst starts a five-second recharge at activation. A fully blocked
+burst leaves Dash ready. Pause freezes the burst and recharge, and replay
+restores readiness and the initial direction.
+
+Dash grants contact immunity until landing. Existing post-hit immunity runs
+independently. The player holds the landing position through the rest of that
+fixed step, where contact can deal damage once both immunity intervals have
+ended. New attacks start on eligible steps outside the burst. Launched shots,
+reloads, and paid attack recovery continue during Dash.
+
 Hosts may also supply `onStatusChange`. It receives immutable snapshots with
 `phase`, `waveNumber`, `currentHealth`, `maximumHealth`, `killCount`,
-`selectedWeapon`, and both `gunAmmo` and `shotgunAmmo` (`rounds`, `capacity`,
-and `isReloading`). The callback receives the initial idle state and then runs
+`selectedWeapon`, `dashReady`, and both `gunAmmo` and `shotgunAmmo` (`rounds`,
+`capacity`, and `isReloading`). The callback receives the initial idle state and then runs
 when a committed value changes. The final shot publishes zero rounds and
 active reload together. Per-frame positions and entity state remain private to
 the game and Canvas renderer.

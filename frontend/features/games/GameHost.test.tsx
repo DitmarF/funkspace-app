@@ -51,6 +51,7 @@ function createController(): HostedGameController {
     restart: vi.fn(),
     chooseUpgrade: vi.fn(() => false),
     selectWeapon: vi.fn(() => false),
+    requestDash: vi.fn(() => false),
     setTheme: vi.fn(),
     destroy: vi.fn(),
   };

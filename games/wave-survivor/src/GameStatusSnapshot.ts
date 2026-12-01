@@ -17,4 +17,5 @@ export interface GameStatusSnapshot {
   readonly selectedWeapon: WeaponKind;
   readonly gunAmmo: FirearmAmmoSnapshot;
   readonly shotgunAmmo: FirearmAmmoSnapshot;
+  readonly dashReady: boolean;
 }

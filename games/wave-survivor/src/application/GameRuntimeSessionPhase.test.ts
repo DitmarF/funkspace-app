@@ -401,6 +401,7 @@ describe("GameRuntimeSession phase transitions", () => {
       maximumHealth: 8,
       killCount: 1,
       selectedWeapon: "gun",
+      dashReady: true,
       gunAmmo: { rounds: 10, capacity: 10, isReloading: false },
       shotgunAmmo: { rounds: 2, capacity: 2, isReloading: false },
     });
