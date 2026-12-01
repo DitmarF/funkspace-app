@@ -2,7 +2,7 @@
 
 ## Project status and authority
 
-- **Status:** Dimi accepted the concept as the basis for this detailed outline on 2026-11-04. WS-R1 implementation is underway. See the [WS-R0 execution record](../tasks/ws-r0-baseline-and-contracts.md) and the WS-R1 task records for evidence.
+- **Status:** Dimi accepted the concept as the basis for this detailed outline on 2026-11-04. Dimi accepted and closed WS-R1 on 2026-12-01 after browser and mobile playtests. See the [WS-R0 execution record](../tasks/ws-r0-baseline-and-contracts.md) and the [WS-R1 closure record](../tasks/ws-r1.5-camera-and-device-validation.md).
 - **Owner:** Dimi owns product direction, supplied music/art decisions and play acceptance. The implementation owner maintains code, tests and execution records.
 - **Target release:** First complete public campaign; not calendar-scheduled.
 - **Baseline:** Inspected repository revision 3ccc77f54bc61a776dba85195f3b7a40cd286530. Recheck the selected implementation revision in WS-R0.
@@ -113,6 +113,9 @@ Within the backlog, a task depends on the prior rows of its epic unless an expli
 
 The [R1.3 task record](../tasks/ws-r1.3-spawning-awareness-lifetime.md) records normal entry, awareness, projectile lifetime and the charger handoff.
 The [R1.4 task record](../tasks/ws-r1.4-charger-and-distant-survivors.md) records the charger migration, last-enemy timing and playability fixtures.
+The [R1.5 task record](../tasks/ws-r1.5-camera-and-device-validation.md) records the responsive playfield, final camera settings and device acceptance.
+
+**Exit:** WS-R1 closed on 2026-12-01. Use the retained 1,440 × 1,440 world, 230,400 square world-unit view area and 9:16–16:9 aspect band as the WS-R2 baseline. Gate R-A follows WS-R3.
 
 ## WS-R2 Implement weapons, Dash and combined controls
 

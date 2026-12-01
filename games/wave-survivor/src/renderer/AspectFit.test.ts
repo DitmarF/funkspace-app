@@ -65,13 +65,53 @@ describe("calculateAspectFit", () => {
     });
   });
 
-  it("applies the display cap and centers the landscape view on desktop", () => {
+  it("fills a smaller 16:9 desktop mount", () => {
+    expectFit(1280, 720, {
+      scale: 2,
+      displayWidth: 1280,
+      displayHeight: 720,
+      horizontalOffset: 0,
+      verticalOffset: 0,
+    });
+  });
+
+  it("fills a landscape mount at the display cap", () => {
     expectFit(1920, 1080, {
-      scale: 1.5,
-      displayWidth: 960,
-      displayHeight: 540,
-      horizontalOffset: 480,
-      verticalOffset: 270,
+      scale: 3,
+      displayWidth: 1920,
+      displayHeight: 1080,
+      horizontalOffset: 0,
+      verticalOffset: 0,
+    });
+  });
+
+  it("centers the capped canvas inside an oversized landscape mount", () => {
+    expectFit(3840, 2160, {
+      scale: 3,
+      displayWidth: 1920,
+      displayHeight: 1080,
+      horizontalOffset: 960,
+      verticalOffset: 540,
+    });
+  });
+
+  it("caps height without changing a portrait view's aspect", () => {
+    expectFit(1080, 1920, {
+      scale: 1080 / 640,
+      displayWidth: 607.5,
+      displayHeight: 1080,
+      horizontalOffset: 236.25,
+      verticalOffset: 420,
+    });
+  });
+
+  it("caps height for an intermediate aspect and centers the canvas", () => {
+    expectFit(2400, 1600, {
+      scale: 1080 / Math.sqrt(PROTOTYPE_WORLD.view.area / 1.5),
+      displayWidth: 1620,
+      displayHeight: 1080,
+      horizontalOffset: 390,
+      verticalOffset: 260,
     });
   });
 

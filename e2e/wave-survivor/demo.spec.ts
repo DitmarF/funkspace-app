@@ -218,6 +218,80 @@ async function canvasCenterColorMatchesPlayer(page: Page): Promise<boolean> {
   });
 }
 
+test("the standalone shell rotates the active and paused playfield using its responsive layout", async ({
+  page,
+}) => {
+  await openTracedRuntime(page);
+  const canvas = page.locator("#game-canvas");
+  const originalCanvas = await canvas.elementHandle();
+  const fittedAspect = async () => {
+    const { fitted } = await readRuntimeSurface(page);
+    return fitted.width / fitted.height;
+  };
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(fittedAspect).toBeCloseTo(9 / 16);
+  const portrait = await readRuntimeSurface(page);
+  expect(portrait.mount.width / portrait.mount.height).toBeCloseTo(9 / 16);
+  await page.getByRole("button", { name: "Start game" }).click();
+  await page.keyboard.down("ArrowRight");
+  await page.clock.runFor(256);
+  await page.keyboard.up("ArrowRight");
+  const duringPlay = await readRuntimeTrace(page);
+  expect(duringPlay.snapshot!.playerX).toBeGreaterThan(180);
+
+  await page.setViewportSize({ width: 640, height: 360 });
+  await expect.poll(fittedAspect).toBeCloseTo(16 / 9);
+  const landscape = await readRuntimeSurface(page);
+  expect(landscape.mount.width).toBeGreaterThan(portrait.mount.width);
+  expect(landscape.mount.width).toBeGreaterThan(landscape.mount.height);
+  await expect(canvas).toBeFocused();
+  expect(await readRuntimeTrace(page)).toEqual(duringPlay);
+
+  await setVisibility(page, true);
+  await expect(canvas).toHaveAttribute("data-game-state", "paused");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(fittedAspect).toBeCloseTo(9 / 16);
+  await page.clock.runFor(500);
+  expect(await readRuntimeTrace(page)).toEqual(duringPlay);
+  expect(await canvasCenterColorMatchesPlayer(page)).toBe(true);
+
+  await setVisibility(page, false);
+  await expect(canvas).toHaveAttribute("data-game-state", "playing");
+  await page.clock.runFor(64);
+  const resumed = await readRuntimeTrace(page);
+  expect(resumed.snapshot!.playerX).toBe(duringPlay.snapshot!.playerX);
+  expect(resumed.snapshot!.simulationTimeSeconds).toBeGreaterThan(
+    duringPlay.snapshot!.simulationTimeSeconds,
+  );
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect
+    .poll(async () => (await readRuntimeSurface(page)).fitted.height)
+    .toBe(904);
+  const desktop = await readRuntimeSurface(page);
+  expect(desktop.mount).toMatchObject({ width: 1888, height: 904 });
+  expect(desktop.fitted.width).toBeCloseTo((904 * 16) / 9);
+  expect(desktop.fitted.x - desktop.mount.x).toBeCloseTo(
+    (desktop.mount.width - desktop.fitted.width) / 2,
+  );
+  expect(await readRuntimeTrace(page)).toEqual(resumed);
+
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await expect
+    .poll(async () => (await readRuntimeSurface(page)).fitted.width)
+    .toBe(1920);
+  const wide = await readRuntimeSurface(page);
+  expect(wide.mount).toMatchObject({ width: 1920, height: 1080 });
+  expect(wide.fitted).toEqual(wide.mount);
+  expect(await readRuntimeTrace(page)).toEqual(resumed);
+  expect(
+    await originalCanvas?.evaluate(
+      (node) => node === document.querySelector("#game-canvas"),
+    ),
+  ).toBe(true);
+});
+
 test("real runtime preserves the moving world through landscape resize, pause, replay and destroy", async ({
   page,
 }, testInfo) => {
@@ -796,11 +870,83 @@ async function expectFullyReachable(
   expect(bounds.right).toBeLessThanOrEqual(bounds.clipRight + 1);
 }
 
+test("desktop menus center content over the wide playfield", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openDemo(page, false, false, false, false);
+  const { mount } = await readRuntimeSurface(page);
+  const status = await page
+    .getByRole("region", { name: "Game status" })
+    .boundingBox();
+  expect(status!.x).toBeCloseTo(mount.x);
+  expect(status!.width).toBeCloseTo(mount.width);
+
+  const expectCenteredMenu = async (menu: Locator) => {
+    const bounds = await menu.boundingBox();
+    expect(bounds!.x + bounds!.width / 2).toBeCloseTo(
+      mount.x + mount.width / 2,
+    );
+    expect(bounds!.y + bounds!.height / 2).toBeCloseTo(
+      mount.y + mount.height / 2,
+    );
+    expect(bounds!.height).toBeLessThan(mount.height / 2);
+    return bounds!;
+  };
+
+  const intro = page.getByRole("region", { name: "Ready to survive?" });
+  await expectCenteredMenu(intro);
+  await intro.getByRole("button", { name: "Start game" }).click();
+  await clearWave(page);
+  const upgrades = page.getByRole("region", { name: "Choose an upgrade" });
+  await expectCenteredMenu(upgrades);
+  const buttons = upgrades.getByRole("button");
+  await expect(buttons).toHaveCount(3);
+  await expect(buttons.first()).toBeFocused();
+  const [first, second, third] = await Promise.all(
+    (await buttons.all()).map((button) => button.boundingBox()),
+  );
+  expect(first!.y).toBeCloseTo(second!.y);
+  expect(second!.y).toBeCloseTo(third!.y);
+  expect(first!.x + first!.width).toBeLessThan(second!.x);
+  expect(second!.x + second!.width).toBeLessThan(third!.x);
+  await page.screenshot({ path: testInfo.outputPath("desktop-upgrades.png") });
+  await page.keyboard.press("Enter");
+  const canvas = page.locator("#game-canvas");
+  await expect(canvas).toBeFocused();
+
+  await deliverMockResult(page, {
+    outcome: "won",
+    score: 1256,
+    waveReached: 5,
+    elapsedSeconds: 94,
+  });
+  const result = page.getByRole("region", { name: "You won!" });
+  const resultBounds = await expectCenteredMenu(result);
+  expect(resultBounds.width).toBeGreaterThan(540);
+  await expect(result.getByRole("heading")).toBeFocused();
+  const replay = result.getByRole("button", { name: "Replay" });
+  await expectFullyReachable(replay, "#game-result");
+  await page.screenshot({ path: testInfo.outputPath("desktop-result.png") });
+  await page.keyboard.press("Tab");
+  await expect(replay).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(result).toBeHidden();
+  await expect(canvas).toBeFocused();
+});
+
 for (const { name, width, height, textScale } of [
   { name: "mobile portrait", width: 390, height: 844, textScale: 1 },
   { name: "short portrait", width: 320, height: 480, textScale: 1 },
   { name: "landscape", width: 640, height: 360, textScale: 1 },
   { name: "enlarged text", width: 390, height: 600, textScale: 2 },
+  {
+    name: "desktop with enlarged text",
+    width: 1440,
+    height: 900,
+    textScale: 2,
+  },
 ]) {
   test(`upgrade and result panels stay reachable in ${name}`, async ({
     page,

@@ -915,20 +915,20 @@ describe("CanvasGameRenderer", () => {
     },
   );
 
-  it("applies the desktop cap without stretching", () => {
-    const { canvas, container, context } = createCanvas(1920, 1080);
+  it("applies the desktop display and DPR caps without stretching", () => {
+    const { canvas, container, context } = createCanvas(2560, 1440);
     const renderer = new CanvasGameRenderer(
       { canvas, viewport: container, theme: initialTheme },
       3,
     );
 
-    expect(Number.parseFloat(canvas.style.width)).toBe(960);
-    expect(Number.parseFloat(canvas.style.height)).toBe(540);
+    expect(Number.parseFloat(canvas.style.width)).toBe(1920);
+    expect(Number.parseFloat(canvas.style.height)).toBe(1080);
     expect(canvas.style.margin).toBe("0px");
-    expect(canvas.style.transform).toBe("translate(480px, 270px)");
-    expect(canvas.width).toBe(1920);
-    expect(canvas.height).toBe(1080);
-    expect(context.setTransform).toHaveBeenCalledWith(3, 0, 0, 3, 0, 0);
+    expect(canvas.style.transform).toBe("translate(320px, 180px)");
+    expect(canvas.width).toBe(3840);
+    expect(canvas.height).toBe(2160);
+    expect(context.setTransform).toHaveBeenCalledWith(6, 0, 0, 6, 0, 0);
 
     renderer.destroy();
   });
@@ -1053,13 +1053,13 @@ describe("CanvasGameRenderer", () => {
 
     renderer.resize(1920, 1080, 2);
 
-    expect(canvas.style.width).toBe("960px");
-    expect(canvas.style.height).toBe("540px");
+    expect(canvas.style.width).toBe("1920px");
+    expect(canvas.style.height).toBe("1080px");
     expect(canvas.style.margin).toBe("0px");
-    expect(canvas.style.transform).toBe("translate(480px, 270px)");
-    expect(canvas.width).toBe(1920);
-    expect(canvas.height).toBe(1080);
-    expect(context.setTransform).toHaveBeenLastCalledWith(3, 0, 0, 3, 0, 0);
+    expect(canvas.style.transform).toBe("translate(0px, 0px)");
+    expect(canvas.width).toBe(3840);
+    expect(canvas.height).toBe(2160);
+    expect(context.setTransform).toHaveBeenLastCalledWith(6, 0, 0, 6, 0, 0);
     expect(context.fillRect).toHaveBeenCalledWith(0, 0, 640, 360);
     expect(context.translate).toHaveBeenLastCalledWith(229, -267);
     expect(context.moveTo).toHaveBeenLastCalledWith(91, 438);
@@ -1111,13 +1111,13 @@ describe("CanvasGameRenderer", () => {
 
     observer.emit(1920, 1080);
 
-    expect(canvas.style.width).toBe("960px");
-    expect(canvas.style.height).toBe("540px");
+    expect(canvas.style.width).toBe("1920px");
+    expect(canvas.style.height).toBe("1080px");
     expect(canvas.style.margin).toBe("0px");
-    expect(canvas.style.transform).toBe("translate(480px, 270px)");
-    expect(canvas.width).toBe(1920);
-    expect(canvas.height).toBe(1080);
-    expect(context.setTransform).toHaveBeenLastCalledWith(3, 0, 0, 3, 0, 0);
+    expect(canvas.style.transform).toBe("translate(0px, 0px)");
+    expect(canvas.width).toBe(3840);
+    expect(canvas.height).toBe(2160);
+    expect(context.setTransform).toHaveBeenLastCalledWith(6, 0, 0, 6, 0, 0);
     expect(context.fillRect).toHaveBeenCalledWith(0, 0, 640, 360);
     expect(context.arc).toHaveBeenLastCalledWith(129, 411, 12, 0, Math.PI * 2);
     expect(renderer.mountedCanvas).toBe(canvas);

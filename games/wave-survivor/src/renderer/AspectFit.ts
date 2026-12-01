@@ -4,7 +4,8 @@ import {
   type LogicalViewSize,
 } from "../domain/arena/WorldView.js";
 
-const MAX_DISPLAY_SCALE = 1.5;
+const MAX_DISPLAY_WIDTH_CSS_PIXELS = 1920;
+const MAX_DISPLAY_HEIGHT_CSS_PIXELS = 1080;
 
 /** Centered CSS display measurements for a logical view. */
 export interface AspectFit {
@@ -42,7 +43,8 @@ export function calculateAspectFit(
   const scale = Math.min(
     availableWidth / logicalSize.width,
     availableHeight / logicalSize.height,
-    MAX_DISPLAY_SCALE,
+    MAX_DISPLAY_WIDTH_CSS_PIXELS / logicalSize.width,
+    MAX_DISPLAY_HEIGHT_CSS_PIXELS / logicalSize.height,
   );
   if (scale <= 0) return null;
 
