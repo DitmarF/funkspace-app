@@ -31,6 +31,9 @@ dependencies. Its accepted standalone run includes four normal waves, upgrades,
 a boss, victory/defeat, results and replay. Its demo is independent of the
 portfolio; the dedicated portfolio play route has not yet been implemented.
 
+For planned changes to the game and its host, see the [campaign plan](../features/wave-survivor-nightmare-campaign.md)
+and [delivery plan](../features/wave-survivor-delivery-plan.md).
+
 The current dependency shape is:
 
 ```text
@@ -284,8 +287,9 @@ imports explicit game package entry points, while `GameHost` mounts the canvas,
 passes an independently sized generic viewport boundary, starts the controller,
 pauses or resumes it with document visibility, forwards theme updates, and
 destroys it on unmount. This baseline host auto-starts and resumes on visibility
-return; deliberate Start, manual-pause-safe resume, upgrade/result overlays and
-route cleanup acceptance remain EPIC 7 work. The game renderer owns Canvas
+return. Deliberate Start and Resume, skills and results UI, and route cleanup
+belong to [WS-R7](../features/wave-survivor-delivery-plan.md#ws-r7-integrate-the-game-into-funkspace).
+The game renderer owns Canvas
 presentation and backing dimensions. React receives discrete status/events and
 owns none of the simulation or rendering loop.
 

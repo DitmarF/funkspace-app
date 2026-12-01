@@ -2,6 +2,10 @@
 
 > Intended repository path: `docs/features/wave-survivor.md`
 
+## Revision continuation on 4 November 2026
+
+For new game planning, use the [Wave Survivor Nightmare Campaign Plan](wave-survivor-nightmare-campaign.md) for product rules and the [Detailed Delivery Plan](wave-survivor-delivery-plan.md) for ordered epics and tasks. They record the larger world, weapons/Dash, direct XP, retained skills, coins/workshop and three levels with three bosses each. The concept below describes the accepted standalone baseline; its conflicting single-screen, one-boss, wave-upgrade and no-persistent-progression restrictions are historical for the revised scope. Existing code and its acceptance remain unchanged. Proposed architecture extensions are in [ADR-005](../decisions/ADR-005-wave-survivor-campaign-foundations.md).
+
 ## Document metadata
 
 - **Status:** Approved starting concept
@@ -20,7 +24,7 @@
 
 ## 1. Purpose of this document
 
-This document is the living source of truth for the first FunkSpace browser game. It defines the approved game concept, experience goals, core rules, scope boundaries, responsive arena model, control scheme, wave and spawning principles, architectural constraints, development gates, and remaining design decisions.
+This document records the approved starting concept and the standalone build's development through Gate 2. Use the [Nightmare Campaign Plan](wave-survivor-nightmare-campaign.md) and [WS-R0 release contract](../tasks/ws-r0-baseline-and-contracts.md#r01--record-the-release-contract) for revised gameplay and scope.
 
 It deliberately does not define the final story, visual theme, full content roster, or detailed balancing values. Those decisions should be added only when they become necessary for the next playable vertical slice.
 

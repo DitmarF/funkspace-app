@@ -66,9 +66,11 @@ docs/                  Architecture, decisions, guides and task evidence
 backend/               Reserved placeholder; not a separate running service
 ```
 
-Read the [architecture overview](docs/architecture.md) for responsibilities
-and dependency boundaries, and the [game plan](docs/features/wave-survivor-implementation-plan.md)
-for the standalone game and its future portfolio integration.
+Read the [architecture overview](docs/architecture.md) for responsibilities and
+dependency boundaries. The [Wave Survivor campaign plan](docs/features/wave-survivor-nightmare-campaign.md)
+defines the revised game, and the [delivery plan](docs/features/wave-survivor-delivery-plan.md)
+orders the work through portfolio integration. The [implementation history](docs/features/wave-survivor-implementation-plan.md)
+records the accepted standalone game.
 
 ## Testing & quality
 

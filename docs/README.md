@@ -22,7 +22,10 @@ Start with the [repository README](../README.md) for the live project, setup and
 
 - [Portfolio milestone](features/funkspace-minimum-usable.md): current milestone status and links to accepted decisions.
 - [Public rollout](tasks/fs-6.5-public-rollout.md) and [portfolio closure / game handoff](tasks/fs-6.6-portfolio-closure-game-handoff.md): deployed identity, acceptance, follow-ups and the separate game continuation.
-- [Wave Survivor implementation plan](features/wave-survivor-implementation-plan.md): accepted standalone game and future portfolio play work.
+- [Wave Survivor nightmare campaign plan](features/wave-survivor-nightmare-campaign.md): agreed concept, three-level/nine-encounter campaign, retained character growth and working release rules.
+- [Wave Survivor detailed delivery plan](features/wave-survivor-delivery-plan.md): ordered WS-R0–R8 epics, implementation tasks, dependencies, asset inventory and acceptance gates.
+- [Wave Survivor WS-R0 execution record](tasks/ws-r0-baseline-and-contracts.md) records the release contract, task status and evidence.
+- [Wave Survivor implementation history](features/wave-survivor-implementation-plan.md): accepted standalone baseline and the superseded continuation sequence.
 - [Task records](tasks/): dated design decisions, validation and handoffs. Older pending statuses describe their original checkpoints; follow later linked decisions for current status. Some historical evidence links point to paths on the original machine, such as `/private/tmp/` or `/Users/...`; those files are unavailable to external readers unless separately transferred.
 - [Historical reference material](global/): supplied source material, not current implementation instructions.
 

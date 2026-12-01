@@ -25,10 +25,12 @@ The demo displays the result and offers replay.
 
 ## Current status and integration
 
-The standalone game passed Gate 2, including its current pacing, in September 2026. The dedicated portfolio play route and its accessible game UI remain
-planned EPIC 7 work; the existing portfolio host is not the finished game
-experience. See the [game implementation plan](../../docs/features/wave-survivor-implementation-plan.md)
-and [portfolio handoff](../../docs/tasks/fs-6.6-portfolio-closure-game-handoff.md).
+The standalone game passed Gate 2, including its pacing, in September 2026.
+See the [implementation history](../../docs/features/wave-survivor-implementation-plan.md)
+and [portfolio handoff](../../docs/tasks/fs-6.6-portfolio-closure-game-handoff.md)
+for that evidence. The [campaign plan](../../docs/features/wave-survivor-nightmare-campaign.md)
+defines the revised game, and [WS-R7 in the delivery plan](../../docs/features/wave-survivor-delivery-plan.md#ws-r7-integrate-the-game-into-funkspace)
+covers the planned dedicated play route and accessible game UI.
 
 The package root exports `createGame()` and its public controller, mount,
 theme, status, event and result types. A host supplies a Canvas, a sized
@@ -287,8 +289,7 @@ and returns focus to the Canvas. Panels scroll and fill short screens, including
 landscape and enlarged text. The defensive upgrade-exhaustion Restart remains.
 
 The frontend loader aliases the package `GameEvent`, including its `RunResult`.
-The current portfolio host explicitly ignores result/upgrade milestones until
-EPIC 7; no portfolio result UI is implemented here.
+At the WS-6.8 checkpoint, the portfolio host ignored result and upgrade milestones.
 
 Real runtime fixtures prove publication/immutability and callback safety. Mocked
 result events in browser tests prove DOM behavior only; a separate real-runtime
@@ -496,9 +497,10 @@ that lifecycle contract.
 - `src/index.ts` is the only package entry point. Export public integration
   contracts deliberately; internal layers remain private.
 
-The frontend loader aliases the event contract and mirrors selection details, but the current
-React `GameHost` does not render upgrade controls. The standalone demo is the
-playable upgrade flow; the portfolio shell remains EPIC 7 work.
+The frontend loader aliases the event contract and mirrors selection details.
+The standalone demo provides the existing upgrade selection flow. The current
+`GameHost` omits those controls. The revised portfolio shell is planned in
+[WS-R7](../../docs/features/wave-survivor-delivery-plan.md#ws-r7-integrate-the-game-into-funkspace).
 
 The package uses project-owned TypeScript modules and browser primitives. It
 does not use React, Next.js, Phaser, or another game engine, and it must not

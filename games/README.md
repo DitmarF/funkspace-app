@@ -9,8 +9,10 @@ games/
 ```
 
 `wave-survivor` is the first package and contains the standalone playable game,
-public lifecycle boundary and demo. Its accepted Gate 2 and pending portfolio
-integration are recorded in the [game plan](../docs/features/wave-survivor-implementation-plan.md).
+public lifecycle boundary and demo. See the [implementation history](../docs/features/wave-survivor-implementation-plan.md)
+for the accepted standalone game and Gate 2, the [campaign plan](../docs/features/wave-survivor-nightmare-campaign.md)
+for revised gameplay, and the [delivery plan](../docs/features/wave-survivor-delivery-plan.md)
+for development and portfolio integration.
 This README does not make `games/` itself a package; pnpm discovers direct
 child packages through `games/*`.
 

@@ -2,6 +2,10 @@
 
 > Intended repository path: `docs/features/wave-survivor-implementation-plan.md`
 
+## Revised continuation on 4 November 2026
+
+Continue with the [Wave Survivor Nightmare Campaign Plan](wave-survivor-nightmare-campaign.md) for product rules and the [Detailed Delivery Plan](wave-survivor-delivery-plan.md) for WS-R0–R8 tasks, dependencies and acceptance criteria. They replace the unfinished WS-7–10 sequence for the expanded scope while carrying forward portfolio integration, accessibility, lifecycle, performance and release requirements. WS-0–6 and Gate 2 below remain historical evidence for the accepted four-wave, one-boss game. The revised campaign has three levels with three boss encounters each; implementation and acceptance of that campaign are still future work. Do not interpret historical pending/approved notes below as decisions about this revision.
+
 ## Document metadata
 
 - **Status:** EPIC 6 delivered; Dimi approved Gate 2 and current pacing on 2026-09-06; bounded callback/lint review fixes implemented
@@ -21,11 +25,11 @@
 
 The public portfolio outcome is accepted and FS-6.5 is closed. The [FS-6.6 handoff](../tasks/fs-6.6-portfolio-closure-game-handoff.md) records the deployed identity, standalone evidence and existing loader, theme and lifecycle interfaces. Dimi accepted portfolio FS-G3 and closed FS-6.6 and EPIC 6 on 29 October 2026. EPIC 7 has not started and awaits a separate game-implementation instruction. The accepted game Gate 2 and pacing below are unchanged.
 
-The existing public package already exposes `onEvent`; audit type consolidation and the missing `reducedEffects` input in WS-7.1–WS-7.2 rather than duplicating the event contract. The current host auto-starts and resumes on visibility return; deliberate start, pause-safe resume and portfolio overlays remain EPIC 7 work.
+At this checkpoint, the package already exposed `onEvent`, the proposed `reducedEffects` input was absent, and the host auto-started and resumed on visibility return. The [revised delivery plan](wave-survivor-delivery-plan.md#ws-r7-integrate-the-game-into-funkspace) now schedules type consolidation, deliberate Start and Resume, and portfolio UI in WS-R7.
 
 ## 1. Purpose
 
-This document converts the approved Wave Survivor concept into an executable implementation roadmap. It defines the delivery order, epic boundaries, task IDs, expected system changes, dependencies, validation requirements, gate criteria, risks, and handoff rules for human or AI-assisted implementation.
+This document records the original Wave Survivor roadmap, the standalone implementation and its acceptance evidence. The [WS-R0 record](../tasks/ws-r0-baseline-and-contracts.md) tracks work on the revised campaign.
 
 The plan is intentionally organized around playable vertical slices. Each epic must produce an independently verifiable outcome. The sequence prevents architecture, content, polish, and portfolio integration from hiding an unproven gameplay loop.
 
@@ -33,7 +37,7 @@ This is not a schedule and does not prescribe a fixed duration. Work proceeds by
 
 ## 2. Source precedence and planning assumptions
 
-The following sources are authoritative in this order:
+The original standalone roadmap used the following source order:
 
 1. The approved game concept in `docs/features/wave-survivor.md`.
 2. Accepted repository ADRs and current repository code.

@@ -2,7 +2,7 @@
 
 This file is the primary operating guide for AI coding agents working in this repository. Read it before planning or editing. Use `docs/architecture.md` for the detailed architecture model, `docs/decisions/` for accepted decisions, and `docs/features/` for feature-specific plans.
 
-For the current portfolio milestone, start with [Minimum Usable Experience](docs/features/funkspace-minimum-usable.md), including its publication limits and linked baseline/task evidence. Follow the plan's current scope instead of historical layout proposals. Game continuation remains in the separate [Wave Survivor plan](docs/features/wave-survivor-implementation-plan.md).
+For the current portfolio milestone, start with [Minimum Usable Experience](docs/features/funkspace-minimum-usable.md), including its publication limits and linked baseline/task evidence. Follow the plan's current scope instead of historical layout proposals. Game continuation uses the [Wave Survivor campaign rules](docs/features/wave-survivor-nightmare-campaign.md) and [detailed delivery plan](docs/features/wave-survivor-delivery-plan.md); the earlier [implementation plan](docs/features/wave-survivor-implementation-plan.md) preserves historical evidence.
 
 ## Project purpose
 
