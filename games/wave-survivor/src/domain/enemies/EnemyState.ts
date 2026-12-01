@@ -35,11 +35,19 @@ export interface BasicEnemyState extends EnemyBodyState {
   readonly entryReadyAtSeconds: number;
 }
 
+/** Immutable route chosen against the world and view at entry acceptance. */
+export interface BossEntryLane {
+  readonly side: "top" | "right" | "bottom" | "left";
+  readonly from: Readonly<LogicalPosition>;
+  readonly to: Readonly<LogicalPosition>;
+}
+
 export interface ChargerBossState extends EnemyBodyState {
   readonly kind: "charger";
   /** Initialized on the first active update, never while entering. */
   action: BossActionState | null;
   entryStartedAtSeconds: number | null;
+  entryLane: BossEntryLane | null;
 }
 
 export type EnemyState = BasicEnemyState | ChargerBossState;
@@ -54,6 +62,23 @@ function isBossActionValid(action: BossActionState | null): boolean {
     Number.isFinite(action.direction.x) &&
     Number.isFinite(action.direction.y) &&
     Math.abs(Math.hypot(action.direction.x, action.direction.y) - 1) <= 1e-12
+  );
+}
+
+function isBossEntryValid(enemy: Readonly<ChargerBossState>): boolean {
+  const { entryLane, entryStartedAtSeconds } = enemy;
+  if (entryLane === null) return entryStartedAtSeconds === null;
+
+  return (
+    enemy.phase === "entering" &&
+    enemy.action === null &&
+    entryStartedAtSeconds !== null &&
+    Number.isFinite(entryStartedAtSeconds) &&
+    entryStartedAtSeconds >= 0 &&
+    Number.isFinite(entryLane.from.x) &&
+    Number.isFinite(entryLane.from.y) &&
+    Number.isFinite(entryLane.to.x) &&
+    Number.isFinite(entryLane.to.y)
   );
 }
 
@@ -107,9 +132,7 @@ export function isEnemyStateValid(enemy: Readonly<EnemyState>): boolean {
       enemy.entryReadyAtSeconds >= 0) ||
       (enemy.kind === "charger" &&
         isBossActionValid(enemy.action) &&
-        (enemy.entryStartedAtSeconds === null ||
-          (Number.isFinite(enemy.entryStartedAtSeconds) &&
-            enemy.entryStartedAtSeconds >= 0)))) &&
+        isBossEntryValid(enemy))) &&
     Number.isSafeInteger(enemy.id) &&
     enemy.id > 0 &&
     Number.isFinite(enemy.position.x) &&
@@ -150,17 +173,16 @@ export function shouldRetainEnemyWithinBounds(
   );
 }
 
-/** Activate a warned entrant when its collision circle reaches the bounds. */
+/** Activate a warned normal enemy when its collision circle reaches the bounds. */
 export function getEnemyPhaseAfterBoundsIntersection(
-  enemy: Readonly<EnemyState>,
+  enemy: Readonly<BasicEnemyState>,
   bounds: Bounds,
   simulationTimeSeconds = 0,
 ): EnemyPhase {
   if (enemy.phase !== "entering") return enemy.phase;
   if (
-    enemy.kind === "basic" &&
-    (!Number.isFinite(simulationTimeSeconds) ||
-      !(simulationTimeSeconds >= enemy.entryReadyAtSeconds))
+    !Number.isFinite(simulationTimeSeconds) ||
+    !(simulationTimeSeconds >= enemy.entryReadyAtSeconds)
   ) {
     return "entering";
   }

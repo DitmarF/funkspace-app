@@ -106,6 +106,10 @@ describe("provisional normal-run integration", () => {
     expect(state.upgrades.levels["rapid-fire"]).toBe(4);
     expect(session.phase).toBe("playing");
     expect(state.waveSchedule).toBeNull();
+    expect(state.bossEntryPending).toBe(true);
+    expect(state.enemies).toEqual([]);
+    session.fixedUpdate(1 / 60);
+    expect(state.bossEntryPending).toBe(false);
     expect(state.enemies).toMatchObject([
       { kind: "charger", phase: "entering" },
     ]);

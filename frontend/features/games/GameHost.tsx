@@ -86,7 +86,7 @@ export function GameHost({
               case "wave-started":
                 setAnnouncement(
                   event.encounterKind === "boss"
-                    ? "Boss entering from the top. Move clear of the entry point."
+                    ? "Boss incoming. Move clear of the entry lane."
                     : `Wave ${event.waveNumber} started.`,
                 );
                 return;

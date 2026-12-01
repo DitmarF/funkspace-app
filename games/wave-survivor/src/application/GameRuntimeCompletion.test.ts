@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { GameStatusSnapshot } from "../GameStatusSnapshot.js";
 import type { GameEvent } from "../GameEvent.js";
 import type { GamePresentationPort } from "../domain/GamePresentationPort.js";
+import {
+  calculateLogicalViewSize,
+  createCenteredView,
+} from "../domain/arena/WorldView.js";
+import {
+  createEnteringBoss,
+  findBossEntryLane,
+} from "../domain/enemies/BossEntry.js";
 import { createChargerBossState } from "../domain/enemies/ChargerBoss.js";
 import { createBasicEnemyState } from "../domain/enemies/EnemyState.js";
 import { createInitialRuntimeState } from "../domain/state/RuntimeState.js";
@@ -266,6 +274,48 @@ describe("committed run completion", () => {
     session.destroy();
   });
 
+  it.each(["won", "lost"] as const)(
+    "settles an offscreen final hit outside the old cleanup rectangle as %s",
+    (outcome) => {
+      const { state, boss, events, session } = fixture();
+      // Well beyond the old right-side cleanup boundary and the current view.
+      boss.position = { x: 620, y: 320 };
+      boss.currentHealth = 1;
+      state.projectiles = [
+        createBasicProjectileState(
+          1,
+          { x: 590, y: 320 },
+          { x: 620, y: 320 },
+          state.simulationTimeSeconds,
+        ),
+      ];
+      if (outcome === "lost") {
+        state.player.currentHealth = 1;
+        const other = createBasicEnemyState(30, state.player.position);
+        other.phase = "active";
+        state.enemies.push(other);
+      }
+
+      session.fixedUpdate(1 / 60);
+      expect(boss.phase).toBe("dying");
+      expect(state.killCount).toBe(29);
+      expect(session.result).toEqual({
+        outcome,
+        waveReached: 5,
+        elapsedSeconds: 40 + 1 / 60,
+        score: outcome === "won" ? 1261 : 690,
+      });
+      session.fixedUpdate(1);
+      expect(events).toEqual([
+        { type: "run-finished", result: session.result },
+      ]);
+      session.restart();
+      expect(session.result).toBeNull();
+      expect(events.at(-1)).toEqual({ type: "wave-started", waveNumber: 1 });
+      session.destroy();
+    },
+  );
+
   it("a player already defeated at update start loses without advancing or processing a dead boss", () => {
     const { state, boss, session } = fixture();
     state.player.currentHealth = 0;
@@ -285,6 +335,7 @@ describe("committed run completion", () => {
     "missing",
     "invalid",
     "escaped",
+    "escaped-alive",
     "already-dying",
     "entering",
     "normal-encounter",
@@ -296,9 +347,9 @@ describe("committed run completion", () => {
       boss.position.x = NaN;
       boss.currentHealth = 0;
     }
-    if (kind === "escaped") {
+    if (kind === "escaped" || kind === "escaped-alive") {
       boss.position.x = 1000;
-      boss.currentHealth = 0;
+      if (kind === "escaped") boss.currentHealth = 0;
     }
     if (kind === "already-dying") {
       boss.phase = "dying";
@@ -306,9 +357,18 @@ describe("committed run completion", () => {
       boss.removeAtSimulationSeconds = 40;
     }
     if (kind === "entering") {
-      boss.phase = "entering";
-      boss.entryStartedAtSeconds = 40;
-      boss.position = { x: 180, y: -96 };
+      const { world, player } = state;
+      const view = createCenteredView(
+        player.position,
+        calculateLogicalViewSize(world.view, world.view.minAspect),
+      );
+      const lane = findBossEntryLane(
+        world.bounds,
+        view,
+        player.position,
+        player.collisionRadius,
+      )!;
+      state.enemies = [createEnteringBoss(boss.id, 40, lane)];
     }
     if (kind === "normal-encounter") {
       state.waveSchedule = createWaveScheduleProgress(
@@ -320,6 +380,10 @@ describe("committed run completion", () => {
     session.fixedUpdate(1 / 60);
     expect(session.phase).not.toBe("won");
     expect(session.result).toBeNull();
+    if (kind === "escaped" || kind === "escaped-alive") {
+      expect(state.enemies).toEqual([]);
+      expect(state.killCount).toBe(28);
+    }
     session.destroy();
   });
 

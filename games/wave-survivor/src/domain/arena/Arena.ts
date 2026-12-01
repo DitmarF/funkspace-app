@@ -43,13 +43,28 @@ export function clampCircleCenterToBounds(
   };
 }
 
+/** Includes a circle tangent to any of the bounds' edges. */
+export function doesCircleFitInsideBounds(
+  position: Readonly<LogicalPosition>,
+  radius: number,
+  bounds: Bounds,
+): boolean {
+  return (
+    radius >= 0 &&
+    position.x >= bounds.x + radius &&
+    position.x <= bounds.x + bounds.width - radius &&
+    position.y >= bounds.y + radius &&
+    position.y <= bounds.y + bounds.height - radius
+  );
+}
+
 /** Fixed dimensions of the legacy encounter rectangle. */
 export const ARENA = Object.freeze({
   width: 360,
   height: 640,
 } as const);
 
-/** Fixed region for the legacy charger entry, activation, movement, and cleanup. */
+/** Original encounter bounds retained for legacy-geometry fixtures. */
 export const LEGACY_ENCOUNTER_BOUNDS = createBounds(
   0,
   0,

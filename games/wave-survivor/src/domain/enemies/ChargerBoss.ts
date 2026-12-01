@@ -1,6 +1,7 @@
 import {
   clampCircleCenterToBounds,
-  LEGACY_ENCOUNTER_BOUNDS,
+  doesCircleFitInsideBounds,
+  type Bounds,
 } from "../arena/Arena.js";
 import type { LogicalPosition } from "../geometry/index.js";
 import type { EnemyDefinition } from "./EnemyDefinition.js";
@@ -49,6 +50,7 @@ export function createChargerBossState(
     removeAtSimulationSeconds: null,
     action: null,
     entryStartedAtSeconds: null,
+    entryLane: null,
   };
   if (!isEnemyStateValid(boss))
     throw new RangeError("Boss body must be finite and valid.");
@@ -62,13 +64,6 @@ function deadline(time: number, duration: number): number {
       "Boss action deadline must advance finite simulation time.",
     );
   return end;
-}
-
-function clampPosition(
-  position: Readonly<LogicalPosition>,
-  radius: number,
-): LogicalPosition {
-  return clampCircleCenterToBounds(position, radius, LEGACY_ENCOUNTER_BOUNDS);
 }
 
 /** One actual linear part of a boss update, including stationary action time. */
@@ -99,13 +94,13 @@ function chargeTravel(
   direction: Readonly<LogicalPosition>,
   radius: number,
   maximumDistance: number,
+  bounds: Bounds,
 ): {
   readonly distance: number;
   readonly reachesWall: boolean;
   readonly to: LogicalPosition;
 } {
   const { x, y } = direction;
-  const bounds = LEGACY_ENCOUNTER_BOUNDS;
   const wallDistance = Math.max(
     0,
     Math.min(
@@ -125,9 +120,10 @@ function chargeTravel(
   return {
     distance,
     reachesWall: wallDistance <= maximumDistance,
-    to: clampPosition(
+    to: clampCircleCenterToBounds(
       { x: position.x + x * distance, y: position.y + y * distance },
       radius,
+      bounds,
     ),
   };
 }
@@ -136,6 +132,7 @@ function chargeTravel(
 export function getBossActionTelegraph(
   boss: Readonly<ChargerBossState>,
   simulationTimeSeconds: number,
+  worldBounds: Bounds,
 ): BossActionTelegraph | undefined {
   if (
     boss.phase !== "active" ||
@@ -166,6 +163,7 @@ export function getBossActionTelegraph(
     action.direction,
     boss.collisionRadius,
     duration * CHARGER_BOSS_DEFINITION.chargeSpeedUnitsPerSecond,
+    worldBounds,
   );
   return Object.freeze({
     phase: action.phase,
@@ -182,16 +180,20 @@ export function getBossActionTelegraph(
 function lockDirection(
   boss: ChargerBossState,
   target: Readonly<LogicalPosition>,
+  bounds: Bounds,
 ): Readonly<LogicalPosition> {
-  // Aim at the reachable player position. At overlap, aim inward rather than
-  // normalize zero or repeatedly charge outward from a wall.
-  const aim = clampPosition(target, boss.collisionRadius);
+  // Aim at the reachable pose. If the wall collapses it onto the boss, the
+  // actual bearing still lets charge travel detect a blocked path.
+  const aim = clampCircleCenterToBounds(target, boss.collisionRadius, bounds);
   let x = aim.x - boss.position.x;
   let y = aim.y - boss.position.y;
   if (x === 0 && y === 0) {
-    const bounds = LEGACY_ENCOUNTER_BOUNDS;
-    x = bounds.x + bounds.width / 2 - boss.position.x;
-    y = bounds.y + bounds.height / 2 - boss.position.y;
+    x = target.x - boss.position.x;
+    y = target.y - boss.position.y;
+    if (x === 0 && y === 0) {
+      x = bounds.x + bounds.width / 2 - boss.position.x;
+      y = bounds.y + bounds.height / 2 - boss.position.y;
+    }
   }
   const distance = Math.hypot(x, y);
   return Object.freeze(
@@ -199,20 +201,83 @@ function lockDirection(
   );
 }
 
+/** Distance to the threatened path, or infinity if its warning cannot be read. */
+function readableChargeDistanceSquared(
+  boss: Readonly<ChargerBossState>,
+  target: Readonly<LogicalPosition>,
+  direction: Readonly<LogicalPosition>,
+  worldBounds: Bounds,
+  awareness: Bounds,
+): number {
+  const { position, collisionRadius } = boss;
+  if (!doesCircleFitInsideBounds(position, collisionRadius, awareness))
+    return Infinity;
+
+  const travel = chargeTravel(
+    position,
+    direction,
+    collisionRadius,
+    CHARGER_BOSS_DEFINITION.chargeSeconds *
+      CHARGER_BOSS_DEFINITION.chargeSpeedUnitsPerSecond,
+    worldBounds,
+  );
+  if (travel.distance <= 0) return Infinity;
+  const projection =
+    (target.x - position.x) * direction.x +
+    (target.y - position.y) * direction.y;
+  const distance = Math.max(0, Math.min(travel.distance, projection));
+  const threatenedPoint = {
+    x: position.x + direction.x * distance,
+    y: position.y + direction.y * distance,
+  };
+  if (!doesCircleFitInsideBounds(threatenedPoint, collisionRadius, awareness))
+    return Infinity;
+
+  const dx = target.x - threatenedPoint.x;
+  const dy = target.y - threatenedPoint.y;
+  return dx * dx + dy * dy;
+}
+
+function startApproach(time: number): BossActionState {
+  return {
+    phase: "approach",
+    endsAtSeconds: deadline(time, CHARGER_BOSS_DEFINITION.approachSeconds),
+  };
+}
+
 function nextAction(
   boss: ChargerBossState,
   action: BossActionState,
   target: Readonly<LogicalPosition>,
   time: number,
+  worldBounds: Bounds,
+  awareness: Bounds,
+  targetRadius: number,
 ): BossActionState {
   const definition = CHARGER_BOSS_DEFINITION;
   switch (action.phase) {
-    case "approach":
+    case "approach": {
+      const direction = lockDirection(boss, target, worldBounds);
+      const combinedRadius = boss.collisionRadius + targetRadius;
+      const distanceSquared = readableChargeDistanceSquared(
+        boss,
+        target,
+        direction,
+        worldBounds,
+        awareness,
+      );
+      if (
+        !Number.isFinite(distanceSquared) ||
+        distanceSquared > combinedRadius * combinedRadius
+      ) {
+        return action;
+      }
       return {
         phase: "wind-up",
         endsAtSeconds: deadline(time, definition.windUpSeconds),
-        direction: lockDirection(boss, target),
+        direction,
       };
+    }
     case "wind-up":
       return {
         phase: "charge",
@@ -225,10 +290,7 @@ function nextAction(
         endsAtSeconds: deadline(time, definition.recoverySeconds),
       };
     case "recovery":
-      return {
-        phase: "approach",
-        endsAtSeconds: deadline(time, definition.approachSeconds),
-      };
+      return startApproach(time);
   }
 }
 
@@ -241,12 +303,19 @@ export function advanceChargerBoss(
   target: Readonly<LogicalPosition>,
   simulationTimeSeconds: number,
   deltaSeconds: number,
+  worldBounds: Bounds,
+  awareness: Bounds,
+  targetRadius: number,
 ): readonly BossMovementSegment[] {
   if (boss.phase !== "active" || boss.currentHealth <= 0) return [];
   if (
     !isEnemyStateValid(boss) ||
     !Number.isFinite(target.x) ||
     !Number.isFinite(target.y) ||
+    !Number.isFinite(targetRadius) ||
+    targetRadius < 0 ||
+    worldBounds.width < 2 * boss.collisionRadius ||
+    worldBounds.height < 2 * boss.collisionRadius ||
     !Number.isFinite(simulationTimeSeconds) ||
     simulationTimeSeconds < 0 ||
     !Number.isFinite(deltaSeconds) ||
@@ -269,25 +338,56 @@ export function advanceChargerBoss(
       endFraction: (finish - simulationTimeSeconds) / deltaSeconds,
     });
   };
-  boss.position = clampPosition(boss.position, boss.collisionRadius);
+  boss.position = clampCircleCenterToBounds(
+    boss.position,
+    boss.collisionRadius,
+    worldBounds,
+  );
+  const approachTarget = clampCircleCenterToBounds(
+    target,
+    boss.collisionRadius,
+    worldBounds,
+  );
   let time = simulationTimeSeconds;
-  let action = boss.action ?? {
-    phase: "approach" as const,
-    endsAtSeconds: deadline(time, CHARGER_BOSS_DEFINITION.approachSeconds),
-  };
+  let action = boss.action ?? startApproach(time);
+  // The target may dodge a visible warning. Cancel only if the warning is lost.
+  if (
+    action.phase === "wind-up" &&
+    !Number.isFinite(
+      readableChargeDistanceSquared(
+        boss,
+        target,
+        action.direction,
+        worldBounds,
+        awareness,
+      ),
+    )
+  ) {
+    action = startApproach(time);
+  }
   while (time < end) {
     // A resumed/imported fixture cannot replay unobserved actions retroactively.
     if (action.endsAtSeconds <= time) {
-      action = nextAction(boss, action, target, time);
-      continue;
+      action = nextAction(
+        boss,
+        action,
+        target,
+        time,
+        worldBounds,
+        awareness,
+        targetRadius,
+      );
     }
-    const stepEnd = Math.min(end, action.endsAtSeconds);
+    // An expired approach keeps pursuing until it can start a readable attack.
+    const stepEnd =
+      action.endsAtSeconds > time ? Math.min(end, action.endsAtSeconds) : end;
     const step = stepEnd - time;
     const from = { ...boss.position };
     if (action.phase === "approach") {
-      boss.position = clampPosition(
-        calculateNextEnemyPosition(boss, target, step),
+      boss.position = clampCircleCenterToBounds(
+        calculateNextEnemyPosition(boss, approachTarget, step),
         boss.collisionRadius,
+        worldBounds,
       );
     } else if (action.phase === "charge") {
       const speed = CHARGER_BOSS_DEFINITION.chargeSpeedUnitsPerSecond;
@@ -296,20 +396,37 @@ export function advanceChargerBoss(
         action.direction,
         boss.collisionRadius,
         speed * step,
+        worldBounds,
       );
       boss.position = travel.to;
       if (travel.reachesWall) {
         const wallTime = time + travel.distance / speed;
         recordMovement(from, time, wallTime);
         time = wallTime;
-        action = nextAction(boss, action, target, time);
+        action = nextAction(
+          boss,
+          action,
+          target,
+          time,
+          worldBounds,
+          awareness,
+          targetRadius,
+        );
         continue;
       }
     }
     recordMovement(from, time, stepEnd);
     time = stepEnd;
     if (time >= action.endsAtSeconds)
-      action = nextAction(boss, action, target, time);
+      action = nextAction(
+        boss,
+        action,
+        target,
+        time,
+        worldBounds,
+        awareness,
+        targetRadius,
+      );
   }
   boss.action = action;
   return segments;

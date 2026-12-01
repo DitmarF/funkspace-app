@@ -17,6 +17,7 @@ import {
   worldToView,
   type LogicalViewSize,
 } from "../domain/arena/WorldView.js";
+import { doesCircleIntersectBounds } from "../domain/geometry/index.js";
 import { calculateAspectFit, type FittedScreenLayout } from "./AspectFit.js";
 import { calculateBackingResolution } from "./BackingResolution.js";
 import {
@@ -31,6 +32,14 @@ const ACTIVE_JOYSTICK_KNOB_ALPHA = 0.7;
 const ENTRY_WARNING_BORDER_INSET = 2;
 const ENTRY_WARNING_DEPTH = 12;
 const ENTRY_WARNING_HALF_BASE = 6;
+const LAST_ENEMY_LABEL_WIDTH = 74;
+const LAST_ENEMY_LABEL_HEIGHT = 16;
+const BOSS_ENTRY_INWARD = {
+  top: { x: 0, y: 1 },
+  right: { x: -1, y: 0 },
+  bottom: { x: 0, y: -1 },
+  left: { x: 1, y: 0 },
+} as const;
 const ENEMY_LINE_WIDTH = 2;
 const PLAYER_INVULNERABILITY_RING_GAP = 4;
 const PLAYER_INVULNERABILITY_RING_LINE_WIDTH = 2;
@@ -223,7 +232,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
 
     if (!snapshot) return;
 
-    this.drawEntryWarnings(snapshot, view);
+    this.drawEnemyCues(snapshot, view);
     this.drawBossActionLabels(snapshot.enemies, view);
     this.drawBossEntryAnnouncement(snapshot, view);
     if (snapshot.joystick) {
@@ -312,21 +321,26 @@ export class CanvasGameRenderer implements GamePresentationPort {
     context.strokeRect(x, y, width, height);
   }
 
-  private drawEntryWarnings(snapshot: GameRenderSnapshot, view: Bounds): void {
+  private drawEnemyCues(snapshot: GameRenderSnapshot, view: Bounds): void {
     if (!this.context || !this.theme) return;
 
     for (const enemy of snapshot.enemies) {
-      if (enemy.phase !== "entering" || enemy.entryWarning === "boss") continue;
+      if (enemy.phase === "dying" || enemy.entryWarning === "boss") continue;
+      const showEntryWarning = enemy.phase === "entering";
+      const showLastEnemyCue =
+        enemy.id === snapshot.lastNormalEnemyId &&
+        !doesCircleIntersectBounds(enemy, enemy.collisionRadius, view);
+      if (!showEntryWarning && !showLastEnemyCue) continue;
 
       const warning = calculateEntryWarningGeometry(
-        { x: enemy.x, y: enemy.y },
+        enemy,
         { x: snapshot.playerX, y: snapshot.playerY },
         view,
       );
       if (warning) {
         this.context.fillStyle = this.theme.colors.effect;
-        this.drawEntryWarning(warning, view);
-      } else {
+        this.drawEnemyCue(warning, view, showLastEnemyCue);
+      } else if (showEntryWarning) {
         // A wider or panned view can reveal a still-harmless entrant.
         const anchor = worldToView(enemy, view);
         this.context.strokeStyle = this.theme.colors.effect;
@@ -344,8 +358,12 @@ export class CanvasGameRenderer implements GamePresentationPort {
     }
   }
 
-  private drawEntryWarning(warning: EntryWarningGeometry, view: Bounds): void {
-    if (!this.context) return;
+  private drawEnemyCue(
+    warning: EntryWarningGeometry,
+    view: Bounds,
+    showLastEnemyCue: boolean,
+  ): void {
+    if (!this.context || !this.theme) return;
 
     const isHorizontalEdge =
       warning.edge === "top" || warning.edge === "bottom";
@@ -364,10 +382,14 @@ export class CanvasGameRenderer implements GamePresentationPort {
         );
     const tangentX = -warning.inwardDirectionY;
     const tangentY = warning.inwardDirectionX;
-    const baseCenterX =
-      anchorX + warning.inwardDirectionX * ENTRY_WARNING_BORDER_INSET;
-    const baseCenterY =
-      anchorY + warning.inwardDirectionY * ENTRY_WARNING_BORDER_INSET;
+    const baseInset = showLastEnemyCue
+      ? ENTRY_WARNING_DEPTH
+      : ENTRY_WARNING_BORDER_INSET;
+    const tipInset = showLastEnemyCue
+      ? ENTRY_WARNING_BORDER_INSET
+      : ENTRY_WARNING_DEPTH;
+    const baseCenterX = anchorX + warning.inwardDirectionX * baseInset;
+    const baseCenterY = anchorY + warning.inwardDirectionY * baseInset;
 
     this.context.beginPath();
     this.context.moveTo(
@@ -379,11 +401,42 @@ export class CanvasGameRenderer implements GamePresentationPort {
       baseCenterY - tangentY * ENTRY_WARNING_HALF_BASE,
     );
     this.context.lineTo(
-      anchorX + warning.inwardDirectionX * ENTRY_WARNING_DEPTH,
-      anchorY + warning.inwardDirectionY * ENTRY_WARNING_DEPTH,
+      anchorX + warning.inwardDirectionX * tipInset,
+      anchorY + warning.inwardDirectionY * tipInset,
     );
     this.context.closePath();
     this.context.fill();
+
+    if (showLastEnemyCue) {
+      const halfWidth = LAST_ENEMY_LABEL_WIDTH / 2;
+      const halfHeight = LAST_ENEMY_LABEL_HEIGHT / 2;
+      const labelX = Math.max(
+        halfWidth,
+        Math.min(
+          view.width - halfWidth,
+          anchorX + warning.inwardDirectionX * (baseInset + halfWidth + 4),
+        ),
+      );
+      const labelY = Math.max(
+        halfHeight,
+        Math.min(
+          view.height - halfHeight,
+          anchorY + warning.inwardDirectionY * (baseInset + halfHeight + 4),
+        ),
+      );
+      this.context.fillStyle = this.theme.colors.background;
+      this.context.fillRect(
+        labelX - halfWidth,
+        labelY - halfHeight,
+        LAST_ENEMY_LABEL_WIDTH,
+        LAST_ENEMY_LABEL_HEIGHT,
+      );
+      this.context.fillStyle = this.theme.colors.effect;
+      this.context.font = "600 12px sans-serif";
+      this.context.textAlign = "center";
+      this.context.textBaseline = "middle";
+      this.context.fillText("Last enemy", labelX, labelY);
+    }
   }
 
   private drawEnemies(enemies: readonly EnemyRenderSnapshot[]): void {
@@ -555,19 +608,26 @@ export class CanvasGameRenderer implements GamePresentationPort {
       { x: snapshot.playerX, y: snapshot.playerY },
       view,
     );
-    const anchor = worldToView(warning ?? boss, view);
-    const inwardX = warning?.inwardDirectionX ?? 0;
-    const inwardY = warning?.inwardDirectionY ?? 1;
-    const anchorX =
-      inwardX === 0
-        ? Math.max(12, Math.min(view.width - 12, anchor.x))
-        : anchor.x;
-    const anchorY =
-      inwardY === 0
-        ? Math.max(12, Math.min(view.height - 12, anchor.y))
-        : warning
-          ? anchor.y
-          : Math.max(0, anchor.y - 24);
+    const laneInward = BOSS_ENTRY_INWARD[boss.bossEntrySide ?? "top"];
+    const inwardX = warning?.inwardDirectionX ?? laneInward.x;
+    const inwardY = warning?.inwardDirectionY ?? laneInward.y;
+    const anchor = worldToView(
+      warning ?? {
+        x: boss.x - inwardX * boss.collisionRadius,
+        y: boss.y - inwardY * boss.collisionRadius,
+      },
+      view,
+    );
+    const horizontalInset = inwardX === 0 ? 12 : 0;
+    const verticalInset = inwardY === 0 ? 12 : 0;
+    const anchorX = Math.max(
+      horizontalInset,
+      Math.min(view.width - horizontalInset, anchor.x),
+    );
+    const anchorY = Math.max(
+      verticalInset,
+      Math.min(view.height - verticalInset, anchor.y),
+    );
     this.context.strokeStyle = this.theme.colors.effect;
     this.context.lineWidth = 3;
     this.context.beginPath();
@@ -585,7 +645,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
     this.context.textBaseline = "top";
     this.context.fillText("BOSS INCOMING", view.width / 2, 30);
     this.context.font = "600 12px sans-serif";
-    this.context.fillText("Move clear of the top entry", view.width / 2, 49);
+    this.context.fillText("Move clear of the entry lane", view.width / 2, 49);
   }
 
   private drawProjectiles(

@@ -4,8 +4,12 @@ import {
   type EnemyPhase,
   type EnemyState,
 } from "../enemies/index.js";
+import { createChargerBossState } from "../enemies/ChargerBoss.js";
 import { PROVISIONAL_EPIC_5_WAVES } from "./WaveDefinition.js";
-import { isWaveComplete } from "./WaveCompletion.js";
+import {
+  getLastBlockingNormalEnemyId,
+  isWaveComplete,
+} from "./WaveCompletion.js";
 import {
   createWaveScheduleProgress,
   type WaveScheduleProgress,
@@ -76,5 +80,49 @@ describe("isWaveComplete", () => {
     expect(isWaveComplete(schedule, enemies)).toBe(true);
     expect(schedule).toEqual(scheduleBefore);
     expect(enemies).toEqual(enemiesBefore);
+  });
+});
+
+describe("getLastBlockingNormalEnemyId", () => {
+  it.each(["entering", "active"] as const)(
+    "identifies the sole living normal enemy after the last spawn while %s",
+    (phase) => {
+      expect(
+        getLastBlockingNormalEnemyId(createSchedule(true), [
+          createEnemy(1, "dying"),
+          createEnemy(2, phase),
+        ]),
+      ).toBe(2);
+    },
+  );
+
+  it("waits while another spawn or more than one enemy remains", () => {
+    const enemy = createEnemy(1, "active");
+    expect(
+      getLastBlockingNormalEnemyId(createSchedule(false), [enemy]),
+    ).toBeUndefined();
+    expect(
+      getLastBlockingNormalEnemyId(createSchedule(true), [
+        enemy,
+        createEnemy(2, "entering"),
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("skips charger encounters, invalid bodies and dying enemies", () => {
+    const schedule = createSchedule(true);
+    const invalid = createEnemy(3, "active");
+    invalid.position.x = Number.NaN;
+    const boss = createChargerBossState(4, { x: 100, y: 120 });
+    expect(getLastBlockingNormalEnemyId(schedule, [boss])).toBeUndefined();
+    expect(
+      getLastBlockingNormalEnemyId(schedule, [
+        createEnemy(2, "active"),
+        invalid,
+      ]),
+    ).toBeUndefined();
+    expect(
+      getLastBlockingNormalEnemyId(schedule, [createEnemy(1, "dying")]),
+    ).toBeUndefined();
   });
 });

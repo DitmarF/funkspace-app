@@ -89,7 +89,7 @@ test("announces the boss after the final upgrade and restores movement focus", a
   await openDemo(page, false, true, true);
   await page.getByRole("button", { name: /Rapid Fire/ }).click();
   await expect(page.locator("#game-announcement")).toHaveText(
-    "Boss entering from the top. Move clear of the entry point.",
+    "Boss incoming. Move clear of the entry lane.",
   );
   await expect(page.locator("#game-canvas")).toBeFocused();
   await expect(page.locator("#game-upgrades")).toBeHidden();
@@ -581,7 +581,7 @@ for (const outcome of ["won", "lost"] as const)
     await expect(page.locator("#game-intro")).toBeHidden();
   });
 
-test("renders the actual boss entry warning in monochrome reduced motion", async ({
+test("renders a right-side boss entry warning in monochrome reduced motion", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -632,10 +632,11 @@ test("renders the actual boss entry warning in monochrome reduced motion", async
         {
           id: 29,
           phase: "entering",
-          x: 180,
-          y: -96,
+          x: 420,
+          y: 100,
           collisionRadius: 24,
           entryWarning: "boss",
+          bossEntrySide: "right",
         },
       ],
     });
@@ -684,6 +685,9 @@ for (const themeName of [
             );
             const { createChargerBossState, getBossActionTelegraph } =
               await import(`${base}/domain/enemies/ChargerBoss.js`);
+            const { PROTOTYPE_WORLD } = await import(
+              `${base}/domain/arena/WorldDefinition.js`
+            );
             const canvas =
               document.querySelector<HTMLCanvasElement>("#game-canvas")!;
             const viewport = document.querySelector("#game-viewport");
@@ -724,7 +728,11 @@ for (const themeName of [
                   x: boss.position.x,
                   y: boss.position.y,
                   collisionRadius: boss.collisionRadius,
-                  bossAction: getBossActionTelegraph(boss, 40),
+                  bossAction: getBossActionTelegraph(
+                    boss,
+                    40,
+                    PROTOTYPE_WORLD.bounds,
+                  ),
                 },
               ],
             });

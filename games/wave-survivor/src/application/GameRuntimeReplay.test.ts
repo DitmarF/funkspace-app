@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { GameEvent } from "../GameEvent.js";
 import type { GameStatusSnapshot } from "../GameStatusSnapshot.js";
 import type { GameRenderSnapshot } from "../domain/GamePresentationPort.js";
+import {
+  calculateLogicalViewSize,
+  createCenteredView,
+} from "../domain/arena/WorldView.js";
+import {
+  createEnteringBoss,
+  findBossEntryLane,
+} from "../domain/enemies/BossEntry.js";
 import { createChargerBossState } from "../domain/enemies/ChargerBoss.js";
 import {
   createMovementIntent,
@@ -147,9 +155,25 @@ describe("constructed combat replay boundaries (not production full-run proof)",
       state.player.currentHealth = 5;
       state.player.invulnerableUntilSeconds = 82;
       state.upgrades = createRunUpgradeState({ vitality: 4 });
-      const boss = createChargerBossState(29, { x: 180, y: 160 });
+      const { world, player } = state;
+      const view = createCenteredView(
+        player.position,
+        calculateLogicalViewSize(world.view, world.view.minAspect),
+      );
+      const boss =
+        phase === "entering"
+          ? createEnteringBoss(
+              29,
+              79,
+              findBossEntryLane(
+                world.bounds,
+                view,
+                player.position,
+                player.collisionRadius,
+              )!,
+            )
+          : createChargerBossState(29, { x: 180, y: 160 });
       boss.phase = phase === "entering" ? "entering" : "active";
-      boss.entryStartedAtSeconds = 79;
       boss.action =
         phase === "entering"
           ? null

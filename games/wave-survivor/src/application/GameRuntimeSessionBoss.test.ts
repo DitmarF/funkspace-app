@@ -54,7 +54,7 @@ function fixture(
       maxActiveEnemies: 1,
     }),
   );
-  const boss = createChargerBossState(1, { x: 180, y: 160 });
+  const boss = createChargerBossState(1, { x: 180, y: 184 });
   boss.phase = "active";
   state.enemies = [boss];
   state.nextEnemyId = 2;
@@ -129,7 +129,7 @@ describe("active charger session fixtures", () => {
     const before = vi.mocked(presentation.render).mock.calls.at(-1)![0];
     expect(before.enemies[0]?.bossAction?.chargePath?.to).toEqual({
       x: 180,
-      y: 384,
+      y: 408,
     });
     session.pause();
     session.fixedUpdate(30);
@@ -174,6 +174,47 @@ describe("active charger session fixtures", () => {
     expect(before.enemies[0]?.bossAction?.secondsRemaining).toBe(0.8);
   });
 
+  it("requires a fresh warning when a resize hides a winding charger", () => {
+    let view = { width: 360, height: 640 };
+    const presentation: GamePresentationPort = {
+      readLogicalViewSize: () => view,
+      render: vi.fn(),
+      setTheme: vi.fn(),
+      destroy: vi.fn(),
+    };
+    const { state, boss, session } = fixture(undefined, presentation);
+    state.nextAttackAtSeconds = 100;
+    boss.action = {
+      phase: "wind-up",
+      endsAtSeconds: 0.8,
+      direction: { x: 0, y: 1 },
+    };
+    session.fixedUpdate(0.25);
+    expect(boss.action?.phase).toBe("wind-up");
+
+    view = { width: 640, height: 360 };
+    session.render();
+    expect(boss.action).toMatchObject({ phase: "wind-up", endsAtSeconds: 0.8 });
+    expect(state.simulationTimeSeconds).toBe(0.25);
+    session.fixedUpdate(0.125);
+    expect(boss.action).toMatchObject({
+      phase: "approach",
+      endsAtSeconds: 1.5,
+    });
+
+    view = { width: 360, height: 640 };
+    session.fixedUpdate(1.125);
+    expect(boss.action).toMatchObject({ phase: "wind-up", endsAtSeconds: 2.3 });
+    const position = { ...boss.position };
+    session.fixedUpdate(0.79);
+    expect(boss.position).toEqual(position);
+    expect(boss.action?.phase).toBe("wind-up");
+    session.fixedUpdate(0.02);
+    expect(boss.action?.phase).toBe("charge");
+    expect(boss.position.y).toBeGreaterThan(position.y);
+    session.destroy();
+  });
+
   it("uses automatic targeting and existing projectiles to damage the boss", () => {
     const { state, boss, session } = fixture();
     session.fixedUpdate(1 / 60);
@@ -193,14 +234,16 @@ describe("active charger session fixtures", () => {
         phase === "charge" || phase === "wind-up"
           ? { phase, endsAtSeconds: 1, direction: { x: 0, y: 1 } }
           : { phase, endsAtSeconds: 1 };
+      session.fixedUpdate(1 / 60);
+      expect(boss.action?.phase).toBe(phase);
       const before = structuredClone(boss);
       expect(session.pause()).toBe(true);
       session.fixedUpdate(30);
       expect(boss).toEqual(before);
-      expect(state.simulationTimeSeconds).toBe(0);
+      expect(state.simulationTimeSeconds).toBeCloseTo(1 / 60);
       session.resume();
       session.fixedUpdate(1 / 60);
-      expect(state.simulationTimeSeconds).toBeCloseTo(1 / 60);
+      expect(state.simulationTimeSeconds).toBeCloseTo(2 / 60);
       expect(boss.action?.phase).toBe(phase);
       session.destroy();
     },
@@ -287,7 +330,7 @@ describe("active charger session fixtures", () => {
     };
     session.fixedUpdate(1 / 60);
     expect(basic.position.x).toBeCloseTo(101.2);
-    expect(boss.position).toEqual({ x: 180, y: 160 });
+    expect(boss.position).toEqual({ x: 180, y: 184 });
     session.destroy();
   });
 
@@ -315,16 +358,22 @@ describe("active charger session fixtures", () => {
         step += 1
       ) {
         session.fixedUpdate(1 / 60);
-        expect(boss.position.x).toBeGreaterThanOrEqual(24);
-        expect(boss.position.x).toBeLessThanOrEqual(336);
-        expect(boss.position.y).toBeGreaterThanOrEqual(24);
-        expect(boss.position.y).toBeLessThanOrEqual(616);
+        const { bounds } = state.world;
+        const radius = boss.collisionRadius;
+        expect(boss.position.x).toBeGreaterThanOrEqual(bounds.x + radius);
+        expect(boss.position.x).toBeLessThanOrEqual(
+          bounds.x + bounds.width - radius,
+        );
+        expect(boss.position.y).toBeGreaterThanOrEqual(bounds.y + radius);
+        expect(boss.position.y).toBeLessThanOrEqual(
+          bounds.y + bounds.height - radius,
+        );
       }
-      // Automatic attacks now wait for the charger to intersect the current view.
+      // The shifted world and readable wind-up govern the deterministic route.
       const expected = {
-        "rapid-fire": { seconds: 35.5, health: 3 },
-        "swift-movement": { seconds: 50.2, health: 3 },
-        vitality: { seconds: 49.35, health: 7 },
+        "rapid-fire": { seconds: 38.37, health: 3 },
+        "swift-movement": { seconds: 53.55, health: 2 },
+        vitality: { seconds: 42.68, health: 7 },
       }[upgrade];
       expect(state.simulationTimeSeconds).toBeCloseTo(expected.seconds, 2);
       expect(state.player.currentHealth).toBe(expected.health);

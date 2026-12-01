@@ -205,22 +205,27 @@ describe("CanvasGameRenderer", () => {
         { canvas, viewport: container, theme: monochrome },
         1,
       );
-      const boss = createChargerBossState(1, { x: 330, y: 200 });
+      const boss = createChargerBossState(1, { x: 870, y: 200 });
       boss.phase = "active";
       boss.action =
         phase === "wind-up" || phase === "charge"
           ? { phase, endsAtSeconds: 0.8, direction: { x: 1, y: 0 } }
           : { phase, endsAtSeconds: 0.8 };
       const snapshot = createRenderSnapshot({
+        playerX: 720,
         joystick: null,
         enemies: [
           {
             id: 1,
             phase: "active",
-            x: 330,
+            x: 870,
             y: 200,
             collisionRadius: 24,
-            bossAction: getBossActionTelegraph(boss, 0)!,
+            bossAction: getBossActionTelegraph(
+              boss,
+              0,
+              PROTOTYPE_WORLD.bounds,
+            )!,
           },
         ],
       });
@@ -234,11 +239,11 @@ describe("CanvasGameRenderer", () => {
       };
       expect(context.fillText).toHaveBeenCalledWith(labels[phase], 286, 156);
       if (phase === "wind-up" || phase === "charge") {
-        // Supplied wall-clipped endpoint, not a renderer prediction beyond x=336.
-        expect(context.lineTo).toHaveBeenCalledWith(336, 224);
-        expect(context.lineTo).toHaveBeenCalledWith(336, 200);
+        // The domain clips the corridor at the actual world wall.
+        expect(context.lineTo).toHaveBeenCalledWith(876, 224);
+        expect(context.lineTo).toHaveBeenCalledWith(876, 200);
         expect(context.arc).toHaveBeenCalledWith(
-          336,
+          876,
           200,
           24,
           Math.PI / 2,
@@ -247,10 +252,10 @@ describe("CanvasGameRenderer", () => {
         );
       }
       if (phase === "wind-up")
-        expect(context.arc).toHaveBeenCalledWith(330, 200, 12, 0, Math.PI * 2);
+        expect(context.arc).toHaveBeenCalledWith(870, 200, 12, 0, Math.PI * 2);
       if (phase === "charge") expect(lineWidths).toContain(4);
       if (phase === "recovery")
-        expect(context.moveTo).toHaveBeenCalledWith(320, 195);
+        expect(context.moveTo).toHaveBeenCalledWith(860, 195);
       expect(globalAlphas).toEqual([]);
       const calls = vi.mocked(context.fillText).mock.calls.length;
       renderer.resize(240, 320, 2);
@@ -319,7 +324,7 @@ describe("CanvasGameRenderer", () => {
     );
     expect(context.fillText).toHaveBeenCalledWith("BOSS INCOMING", 180, 30);
     expect(context.fillText).toHaveBeenCalledWith(
-      "Move clear of the top entry",
+      "Move clear of the entry lane",
       180,
       49,
     );
@@ -336,6 +341,42 @@ describe("CanvasGameRenderer", () => {
       }),
     );
     expect(context.fillText).not.toHaveBeenCalledWith("BOSS INCOMING", 180, 30);
+    renderer.destroy();
+  });
+
+  it("points along the accepted lane when the boss is visible on the right", () => {
+    const { canvas, container, context } = createCanvas(360, 640);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+
+    renderer.render(
+      createRenderSnapshot({
+        enemies: [
+          {
+            id: 1,
+            phase: "entering",
+            x: 360,
+            y: 320,
+            collisionRadius: 24,
+            entryWarning: "boss",
+            bossEntrySide: "right",
+          },
+        ],
+      }),
+    );
+
+    expect(context.moveTo).toHaveBeenCalledWith(354, 308);
+    expect(context.moveTo).toHaveBeenCalledWith(344, 308);
+    expect(context.lineTo).toHaveBeenCalledWith(346, 320);
+    expect(context.lineTo).toHaveBeenCalledWith(336, 320);
+    expect(context.fillText).toHaveBeenCalledWith(
+      "Move clear of the entry lane",
+      180,
+      49,
+    );
     renderer.destroy();
   });
 
@@ -716,6 +757,45 @@ describe("CanvasGameRenderer", () => {
     expect(context.stroke).toHaveBeenCalledOnce();
     expect(context.fill).toHaveBeenCalledOnce();
   });
+
+  it.each(["entering", "active"] as const)(
+    "shows one outward cue for the last %s enemy until resize reveals it",
+    (phase) => {
+      const { canvas, container, context } = createCanvas(360, 640);
+      const renderer = new CanvasGameRenderer({
+        canvas,
+        viewport: container,
+        theme: initialTheme,
+      });
+      const snapshot = createRenderSnapshot({
+        lastNormalEnemyId: 7,
+        enemies: [{ id: 7, phase, x: 480, y: 320, collisionRadius: 12 }],
+        joystick: null,
+      });
+      const before = structuredClone(snapshot);
+
+      renderer.render(snapshot);
+
+      expect(context.moveTo).toHaveBeenCalledWith(348, 314);
+      expect(context.lineTo).toHaveBeenCalledWith(358, 320);
+      expect(context.lineTo).not.toHaveBeenCalledWith(348, 320);
+      expect(context.closePath).toHaveBeenCalledTimes(
+        phase === "active" ? 2 : 1,
+      );
+      expect(context.fillText).toHaveBeenCalledWith("Last enemy", 307, 320);
+      vi.clearAllMocks();
+
+      renderer.resize(640, 360, 1);
+
+      expect(context.fillText).not.toHaveBeenCalledWith(
+        "Last enemy",
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(snapshot).toEqual(before);
+      renderer.destroy();
+    },
+  );
 
   it("draws a partially entered active enemy as a diamond without a warning", () => {
     const { canvas, container, context } = createCanvas(360, 640);

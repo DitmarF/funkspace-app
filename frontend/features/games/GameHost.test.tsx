@@ -78,7 +78,7 @@ describe("GameHost", () => {
       onEvent({ type: "wave-started", waveNumber: 5, encounterKind: "boss" }),
     );
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Boss entering from the top. Move clear of the entry point.",
+      "Boss incoming. Move clear of the entry lane.",
     );
     act(() => onEvent({ type: "wave-started", waveNumber: 1 }));
     expect(screen.getByRole("status")).toHaveTextContent("Wave 1 started.");

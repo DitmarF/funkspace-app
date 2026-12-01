@@ -13,7 +13,7 @@ import type { MovementInputPort } from "../domain/MovementInputPort.js";
 import type { RandomSource } from "../domain/RandomSource.js";
 import {
   clampCircleCenterToBounds,
-  LEGACY_ENCOUNTER_BOUNDS,
+  doesCircleFitInsideBounds,
   type Bounds,
 } from "../domain/arena/Arena.js";
 import {
@@ -29,8 +29,8 @@ import { doesBossSweepContactPlayer } from "../domain/combat/BossContactSweep.js
 import type { LogicalPosition } from "../domain/geometry/index.js";
 import {
   advanceBossEntry,
-  BOSS_DESPAWN_BOUNDS,
   createEnteringBoss,
+  findBossEntryLane,
 } from "../domain/enemies/BossEntry.js";
 import {
   BASIC_ATTACK_DEFINITION,
@@ -87,6 +87,7 @@ import {
   countEnemiesOccupyingWaveCapacity,
   createWaveScheduleProgress,
   getDueScheduledSpawnRequest,
+  getLastBlockingNormalEnemyId,
   isWaveComplete,
   PROVISIONAL_RUN_DEFINITION,
   resolveNextEncounter,
@@ -222,7 +223,6 @@ export class GameRuntimeSession {
     if (!applied) return false;
 
     let nextWaveSchedule: WaveScheduleProgress | null;
-    let boss: ReturnType<typeof createEnteringBoss> | null = null;
     try {
       const next = resolveNextEncounter(
         PROVISIONAL_RUN_DEFINITION,
@@ -236,11 +236,6 @@ export class GameRuntimeSession {
               next.nextEncounter.wave,
             )
           : null;
-      if (nextWaveSchedule === null)
-        boss = createEnteringBoss(
-          this.state.nextEnemyId,
-          this.state.simulationTimeSeconds,
-        );
     } catch {
       return false;
     }
@@ -249,15 +244,17 @@ export class GameRuntimeSession {
     this.state.player.currentHealth = applied.currentHealth;
     this.state.pendingUpgradeOptionIds = NO_PENDING_UPGRADE_OPTIONS;
     this.state.waveSchedule = nextWaveSchedule;
-    this.state.enemies = boss ? [boss] : [];
+    this.state.bossEntryPending = nextWaveSchedule === null;
+    this.state.enemies = [];
     this.state.projectiles = [];
-    if (boss) this.state.nextEnemyId += 1;
     this.state.nextAttackAtSeconds = 0;
     this.resetMovementInput();
 
     const upgradedState = this.state;
     const completed = this.completeUpgradeSelection();
-    if (completed) this.emitWaveStarted(upgradedState);
+    if (completed && nextWaveSchedule !== null) {
+      this.emitWaveStarted(upgradedState);
+    }
     return completed;
   }
 
@@ -322,9 +319,14 @@ export class GameRuntimeSession {
       advanceWaveSchedule(this.state.waveSchedule, deltaSeconds);
       this.spawnScheduledEnemyIfDue(awareness, nextSimulationTimeSeconds);
     }
+    const bossEntered = this.tryBeginBossEntry(
+      awareness,
+      nextSimulationTimeSeconds,
+    );
     const sweptBossContactIds = this.moveEnemiesTowardPlayer(
       deltaSeconds,
       playerFrom,
+      awareness,
     );
     this.activateEnteringEnemies(awareness, nextSimulationTimeSeconds);
     this.removeInvalidEscapedOrExpiredEnemies(nextSimulationTimeSeconds);
@@ -358,7 +360,9 @@ export class GameRuntimeSession {
       this.prepareUpgradeSelection(clearedWaveNumber);
       return;
     }
+    const updatedState = this.state;
     this.emitStatusIfChanged();
+    if (bossEntered) this.emitWaveStarted(updatedState);
   }
 
   render(): void {
@@ -368,7 +372,11 @@ export class GameRuntimeSession {
       this.state.enemies.filter(isEnemyStateValid).map((enemy) => {
         const bossAction =
           enemy.kind === "charger"
-            ? getBossActionTelegraph(enemy, this.state.simulationTimeSeconds)
+            ? getBossActionTelegraph(
+                enemy,
+                this.state.simulationTimeSeconds,
+                this.state.world.bounds,
+              )
             : undefined;
         return Object.freeze({
           id: enemy.id,
@@ -379,8 +387,11 @@ export class GameRuntimeSession {
           ...(bossAction ? { bossAction } : {}),
           ...(enemy.kind === "charger" &&
           enemy.phase === "entering" &&
-          enemy.entryStartedAtSeconds !== null
-            ? { entryWarning: "boss" as const }
+          enemy.entryLane
+            ? {
+                entryWarning: "boss" as const,
+                bossEntrySide: enemy.entryLane.side,
+              }
             : {}),
         });
       }),
@@ -403,6 +414,12 @@ export class GameRuntimeSession {
       this.state.player.maximumHealth,
       this.state.upgrades,
     );
+    const lastNormalEnemyId = this.state.waveSchedule
+      ? getLastBlockingNormalEnemyId(
+          this.state.waveSchedule,
+          this.state.enemies,
+        )
+      : undefined;
     const snapshot: GameRenderSnapshot = Object.freeze({
       phase: this.state.phase,
       simulationTimeSeconds: this.state.simulationTimeSeconds,
@@ -417,6 +434,7 @@ export class GameRuntimeSession {
       ),
       killCount: this.state.killCount,
       enemies,
+      ...(lastNormalEnemyId === undefined ? {} : { lastNormalEnemyId }),
       projectiles: Object.freeze(projectileSnapshots),
       joystick: joystick ? Object.freeze({ ...joystick }) : null,
     });
@@ -484,14 +502,48 @@ export class GameRuntimeSession {
     );
   }
 
+  private tryBeginBossEntry(
+    awareness: Bounds,
+    simulationTimeSeconds: number,
+  ): boolean {
+    if (!this.state.bossEntryPending) return false;
+
+    const player = this.state.player;
+    const lane = findBossEntryLane(
+      this.state.world.bounds,
+      awareness,
+      player.position,
+      player.collisionRadius,
+    );
+    if (!lane) return false;
+
+    this.state.enemies.push(
+      createEnteringBoss(this.state.nextEnemyId, simulationTimeSeconds, lane),
+    );
+    this.state.nextEnemyId += 1;
+    this.state.bossEntryPending = false;
+    return true;
+  }
+
   /** Newly spawned enemies participate in pursuit during their spawn update. */
   private moveEnemiesTowardPlayer(
     deltaSeconds: number,
     playerFrom: Readonly<LogicalPosition>,
+    awareness: Bounds,
   ): ReadonlySet<number> | undefined {
     let sweptBossContactIds: Set<number> | undefined;
     for (const enemy of this.state.enemies) {
       if (!isEnemyStateValid(enemy)) continue;
+      if (
+        enemy.kind === "charger" &&
+        !doesCircleFitInsideBounds(
+          enemy.position,
+          enemy.collisionRadius,
+          this.state.world.bounds,
+        )
+      ) {
+        continue;
+      }
 
       if (
         enemy.kind === "charger" &&
@@ -510,6 +562,9 @@ export class GameRuntimeSession {
           this.state.player.position,
           this.state.simulationTimeSeconds,
           deltaSeconds,
+          this.state.world.bounds,
+          awareness,
+          this.state.player.collisionRadius,
         );
         if (
           doesBossSweepContactPlayer(
@@ -544,13 +599,17 @@ export class GameRuntimeSession {
     simulationTimeSeconds: number,
   ): void {
     for (const enemy of this.state.enemies) {
-      if (enemy.phase !== "entering" || !isEnemyStateValid(enemy)) continue;
-      if (enemy.kind === "charger" && enemy.entryStartedAtSeconds !== null)
+      if (
+        enemy.kind !== "basic" ||
+        enemy.phase !== "entering" ||
+        !isEnemyStateValid(enemy)
+      ) {
         continue;
+      }
 
       enemy.phase = getEnemyPhaseAfterBoundsIntersection(
         enemy,
-        enemy.kind === "basic" ? awareness : LEGACY_ENCOUNTER_BOUNDS,
+        awareness,
         simulationTimeSeconds,
       );
     }
@@ -559,13 +618,19 @@ export class GameRuntimeSession {
   private transitionDefeatedEnemies(simulationTimeSeconds: number): boolean {
     let finalBossDefeated = false;
     for (const enemy of this.state.enemies) {
+      if (
+        enemy.kind === "charger" &&
+        !doesCircleFitInsideBounds(
+          enemy.position,
+          enemy.collisionRadius,
+          this.state.world.bounds,
+        )
+      ) {
+        continue;
+      }
       if (transitionEnemyToDying(enemy, simulationTimeSeconds)) {
         this.state.killCount += 1;
-        if (
-          this.state.waveSchedule === null &&
-          enemy.kind === "charger" &&
-          shouldRetainEnemyWithinBounds(enemy, BOSS_DESPAWN_BOUNDS)
-        ) {
+        if (this.state.waveSchedule === null && enemy.kind === "charger") {
           finalBossDefeated = true;
         }
       }
@@ -578,12 +643,15 @@ export class GameRuntimeSession {
   ): void {
     this.state.enemies = this.state.enemies.filter(
       (enemy) =>
-        shouldRetainEnemyWithinBounds(
-          enemy,
-          enemy.kind === "charger"
-            ? BOSS_DESPAWN_BOUNDS
-            : this.enemyDespawnBounds,
-        ) && !hasEnemyDyingExpired(enemy, simulationTimeSeconds),
+        (enemy.kind === "charger"
+          ? isEnemyStateValid(enemy) &&
+            doesCircleFitInsideBounds(
+              enemy.position,
+              enemy.collisionRadius,
+              this.state.world.bounds,
+            )
+          : shouldRetainEnemyWithinBounds(enemy, this.enemyDespawnBounds)) &&
+        !hasEnemyDyingExpired(enemy, simulationTimeSeconds),
     );
   }
 
@@ -876,7 +944,8 @@ export class GameRuntimeSession {
   private get currentEncounterNumber(): number {
     return (
       this.state.waveSchedule?.currentWaveNumber ??
-      PROVISIONAL_RUN_DEFINITION.normalWaves.length + 1
+      PROVISIONAL_RUN_DEFINITION.normalWaves.length +
+        (this.state.bossEntryPending ? 0 : 1)
     );
   }
 }

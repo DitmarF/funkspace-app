@@ -112,6 +112,7 @@ Within the backlog, a task depends on the prior rows of its epic unless an expli
 **Protected:** world-space damage/range semantics, fixed simulation timing and screen-space input targets.
 
 The [R1.3 task record](../tasks/ws-r1.3-spawning-awareness-lifetime.md) records normal entry, awareness, projectile lifetime and the charger handoff.
+The [R1.4 task record](../tasks/ws-r1.4-charger-and-distant-survivors.md) records the charger migration, last-enemy timing and playability fixtures.
 
 ## WS-R2 Implement weapons, Dash and combined controls
 

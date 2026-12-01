@@ -20,6 +20,7 @@ import {
   PROVISIONAL_EPIC_5_WAVES,
   PROVISIONAL_RUN_DEFINITION,
 } from "../domain/waves/index.js";
+import { FIXED_SIMULATION_STEP_SECONDS } from "../infrastructure/loop/FixedStepLoop.js";
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
@@ -188,11 +189,17 @@ describe("GameRuntimeSession chooseUpgrade", () => {
     });
   });
 
-  it("enters the boss after the last normal upgrade and rejects any following upgrade", () => {
+  it("queues boss entry on the last upgrade and enters on the next legal fixed update", () => {
     const { session, state } = createChoosingHarness(["swift-movement"], 4);
 
     expect(session.chooseUpgrade("swift-movement")).toBe(true);
     expect(state.waveSchedule).toBeNull();
+    expect(state.bossEntryPending).toBe(true);
+    expect(state.enemies).toEqual([]);
+
+    session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+
+    expect(state.bossEntryPending).toBe(false);
     expect(state.enemies).toMatchObject([
       { kind: "charger", phase: "entering" },
     ]);

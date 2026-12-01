@@ -3,11 +3,13 @@ import type { LogicalViewSize } from "./arena/WorldView.js";
 import type { EnemyPhase } from "./enemies/EnemyState.js";
 import type { BossActionTelegraph } from "./enemies/ChargerBoss.js";
 import type { RuntimePhase } from "./state/RuntimeState.js";
+import type { PerimeterEdge } from "./spawning/PerimeterSampling.js";
 
 /** Immutable enemy data required by the Canvas renderer. */
 export interface EnemyRenderSnapshot {
-  /** Static top-edge warning during the deliberate boss entry only. */
+  /** Static directional warning during the deliberate boss entry only. */
   readonly entryWarning?: "boss";
+  readonly bossEntrySide?: PerimeterEdge;
   /** Domain-owned action timing and bounded physical charge corridor. */
   readonly bossAction?: BossActionTelegraph;
   readonly id: number;
@@ -47,6 +49,8 @@ export interface GameRenderSnapshot {
   readonly playerMaximumHealth: number;
   readonly isPlayerInvulnerable: boolean;
   readonly killCount: number;
+  /** The sole living normal enemy after the last scheduled spawn. */
+  readonly lastNormalEnemyId?: number;
   readonly enemies: readonly EnemyRenderSnapshot[];
   readonly projectiles: readonly ProjectileRenderSnapshot[];
   readonly joystick: JoystickRenderSnapshot | null;

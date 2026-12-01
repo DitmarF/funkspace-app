@@ -144,7 +144,7 @@ const game = createGame({
       case "wave-started":
         if (event.encounterKind === "boss") {
           announcement.textContent =
-            "Boss entering from the top. Move clear of the entry point.";
+            "Boss incoming. Move clear of the entry lane.";
         } else if (selectedUpgradeTitle) {
           announcement.textContent = `${selectedUpgradeTitle} selected. Wave ${event.waveNumber} started.`;
         } else if (restartInProgress) {

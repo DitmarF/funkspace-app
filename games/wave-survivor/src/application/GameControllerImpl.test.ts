@@ -21,6 +21,10 @@ import {
 import { createInitialRuntimeState } from "../domain/state/RuntimeState.js";
 import { createRunUpgradeState } from "../domain/upgrades/index.js";
 import {
+  createWaveScheduleProgress,
+  PROVISIONAL_RUN_DEFINITION,
+} from "../domain/waves/index.js";
+import {
   FIXED_SIMULATION_STEP_SECONDS,
   FixedStepLoop,
 } from "../infrastructure/loop/FixedStepLoop.js";
@@ -323,6 +327,44 @@ describe("GameController runtime lifecycle", () => {
     ]);
     expect(harness.controller.lifecycleState).toBe("paused");
     expect(harness.frameScheduler.pendingFrameCount).toBe(0);
+    harness.controller.destroy();
+  });
+
+  it("announces boss entry once after the resumed loop accepts the lane", () => {
+    const events: GameEvent[] = [];
+    const harness = createHarness(null, null, (event) => events.push(event));
+    const lastWaveNumber = PROVISIONAL_RUN_DEFINITION.normalWaves.length;
+    harness.state.waveSchedule = createWaveScheduleProgress(
+      lastWaveNumber,
+      PROVISIONAL_RUN_DEFINITION.normalWaves[lastWaveNumber - 1]!,
+    );
+    reachUpgradeChoice(harness);
+    events.length = 0;
+
+    expect(
+      harness.controller.chooseUpgrade(
+        harness.session.pendingUpgradeOptionIds[0]!,
+      ),
+    ).toBe(true);
+    harness.controller.pause();
+    expect(events).toEqual([]);
+    expect(harness.state.bossEntryPending).toBe(true);
+    expect(harness.frameScheduler.pendingFrameCount).toBe(0);
+
+    harness.controller.resume();
+    for (let frame = 0; frame < 3; frame += 1) {
+      harness.clock.advanceByMilliseconds(FIXED_SIMULATION_STEP_MILLISECONDS);
+      harness.frameScheduler.runNextFrame();
+    }
+
+    expect(harness.state.bossEntryPending).toBe(false);
+    expect(events).toEqual([
+      {
+        type: "wave-started",
+        waveNumber: lastWaveNumber + 1,
+        encounterKind: "boss",
+      },
+    ]);
     harness.controller.destroy();
   });
 

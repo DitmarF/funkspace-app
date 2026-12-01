@@ -65,6 +65,8 @@ export interface RuntimeState {
   nextEnemyId: number;
   /** Normal schedule is the progression authority; null means the final boss. */
   waveSchedule: WaveScheduleProgress | null;
+  /** The final upgrade was chosen, and the encounter awaits a legal entry. */
+  bossEntryPending: boolean;
   projectiles: ProjectileState[];
   nextProjectileId: number;
   nextAttackAtSeconds: number;
@@ -97,6 +99,7 @@ export function createInitialRuntimeState(
       1,
       PROVISIONAL_RUN_DEFINITION.normalWaves[0],
     ),
+    bossEntryPending: false,
     projectiles: [],
     nextProjectileId: 1,
     nextAttackAtSeconds: 0,

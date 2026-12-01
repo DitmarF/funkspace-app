@@ -1,9 +1,29 @@
 import { describe, expect, it } from "vitest";
+import { LEGACY_ENCOUNTER_BOUNDS } from "../arena/Arena.js";
+import type { ChargerBossState } from "../enemies/EnemyState.js";
+import type { LogicalPosition } from "../geometry/LogicalPosition.js";
 import {
   advanceChargerBoss,
   createChargerBossState,
 } from "../enemies/ChargerBoss.js";
 import { doesBossSweepContactPlayer } from "./BossContactSweep.js";
+
+function advance(
+  boss: ChargerBossState,
+  target: LogicalPosition,
+  time: number,
+  step: number,
+) {
+  return advanceChargerBoss(
+    boss,
+    target,
+    time,
+    step,
+    LEGACY_ENCOUNTER_BOUNDS,
+    LEGACY_ENCOUNTER_BOUNDS,
+    12,
+  );
+}
 
 describe("focused boss contact sweep", () => {
   it.each([35.99, 36, 36.01])(
@@ -16,7 +36,7 @@ describe("focused boss contact sweep", () => {
         endsAtSeconds: 0.8,
         direction: { x: 1, y: 0 },
       };
-      const segments = advanceChargerBoss(boss, { x: 180, y: 200 }, 0, 1 / 60);
+      const segments = advance(boss, { x: 180, y: 200 }, 0, 1 / 60);
       const player = { x: 100 + 280 / 120, y: 200 + clearance };
       expect(Math.hypot(player.x - 100, clearance)).toBeGreaterThan(36);
       expect(Math.hypot(player.x - boss.position.x, clearance)).toBeGreaterThan(
@@ -63,7 +83,7 @@ describe("focused boss contact sweep", () => {
       endsAtSeconds: 0.2,
       direction: { x: 1, y: 0 },
     };
-    const segments = advanceChargerBoss(boss, { x: 12, y: 12 }, 0, 0.5);
+    const segments = advance(boss, { x: 12, y: 12 }, 0, 0.5);
     expect(segments).toHaveLength(3);
     expect(segments[0]).toEqual({
       from: { x: 300, y: 200 },
