@@ -106,15 +106,18 @@ export function createWeaponDefinition<T extends WeaponDefinition>(
   return Object.freeze(copy);
 }
 
+const GUN_RANGE_UNITS = 134.4;
+const SHOTGUN_RANGE_UNITS = GUN_RANGE_UNITS / 2;
+
 /** Provisional WS-R2 tuning for the gun used by the automatic attack. */
 export const GUN_DEFINITION = createWeaponDefinition({
   kind: "gun",
   damage: 1,
   recoverySeconds: 1.5,
-  reachUnits: 800,
+  reachUnits: GUN_RANGE_UNITS,
   projectileSpeedUnitsPerSecond: 320,
   projectileCollisionRadius: 4,
-  projectileTravelUnits: 800,
+  projectileTravelUnits: GUN_RANGE_UNITS,
   magazineCapacity: 10,
   reloadSeconds: 2,
 });
@@ -131,12 +134,12 @@ export const SHOTGUN_DEFINITION = createWeaponDefinition({
   kind: "shotgun",
   damage: 1,
   recoverySeconds: 1.5,
-  reachUnits: 160,
+  reachUnits: SHOTGUN_RANGE_UNITS,
   projectileSpeedUnitsPerSecond: 320,
   projectileCollisionRadius: 4,
-  projectileTravelUnits: 160,
+  projectileTravelUnits: SHOTGUN_RANGE_UNITS,
   magazineCapacity: 2,
   reloadSeconds: 2.5,
-  pelletCount: 3,
-  pelletSpreadDegrees: 24,
+  pelletCount: 6,
+  pelletSpreadDegrees: 45,
 });

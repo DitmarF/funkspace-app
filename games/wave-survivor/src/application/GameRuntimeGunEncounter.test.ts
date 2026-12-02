@@ -5,7 +5,7 @@ import { FIXED_SIMULATION_STEP_SECONDS } from "../infrastructure/loop/FixedStepL
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
-it("preserves the accepted R1 gun encounter with seed 42", () => {
+it("clears the first wave deterministically with the shorter gun reach and seed 42", () => {
   const state = createInitialRuntimeState();
   const session = new GameRuntimeSession(
     state,
@@ -18,7 +18,7 @@ it("preserves the accepted R1 gun encounter with seed 42", () => {
   const hits: Array<{ tick: number; enemyId: number; damage: number }> = [];
   session.start();
 
-  for (let tick = 1; tick <= 480 && session.phase === "playing"; tick += 1) {
+  for (let tick = 1; tick <= 720 && session.phase === "playing"; tick += 1) {
     const nextProjectileId = state.nextProjectileId;
     // Keep references through wave completion, which removes the final enemy.
     const previousHealth = state.enemies.map((enemy) => ({
@@ -61,18 +61,17 @@ it("preserves the accepted R1 gun encounter with seed 42", () => {
     }
   }
 
-  // Captured at 1eab4a59, before migrating the automatic gun.
   expect(shots).toEqual([
-    { tick: 93, targetId: 1, damage: 1 },
-    { tick: 184, targetId: 2, damage: 1 },
-    { tick: 275, targetId: 3, damage: 1 },
-    { tick: 366, targetId: 4, damage: 1 },
+    { tick: 205, targetId: 1, damage: 1 },
+    { tick: 301, targetId: 2, damage: 1 },
+    { tick: 495, targetId: 3, damage: 1 },
+    { tick: 600, targetId: 4, damage: 1 },
   ]);
   expect(hits).toEqual([
-    { tick: 131, enemyId: 1, damage: 1 },
-    { tick: 223, enemyId: 2, damage: 1 },
-    { tick: 316, enemyId: 3, damage: 1 },
-    { tick: 409, enemyId: 4, damage: 1 },
+    { tick: 223, enemyId: 1, damage: 1 },
+    { tick: 319, enemyId: 2, damage: 1 },
+    { tick: 513, enemyId: 3, damage: 1 },
+    { tick: 618, enemyId: 4, damage: 1 },
   ]);
   expect(state.killCount).toBe(4);
   expect(session.phase).toBe("choosing-upgrade");

@@ -137,7 +137,7 @@ describe("GameRuntimeSession chooseUpgrade", () => {
     expect(state.simulationTimeSeconds).toBe(8);
     expect(controller.chooseUpgrade("rapid-fire")).toBe(true);
     const target = createBasicEnemyState(state.nextEnemyId, {
-      x: state.player.position.x + 130,
+      x: state.player.position.x + 50,
       y: state.player.position.y,
     });
     state.enemies.push({
@@ -154,8 +154,10 @@ describe("GameRuntimeSession chooseUpgrade", () => {
     expect(state.shotgunMagazine.rounds).toBe(1);
     expect(state.gunMagazine).toBe(reloadingGun);
 
-    session.fixedUpdate(0.25);
-    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3]);
+    session.fixedUpdate(0.21875);
+    expect(state.nextProjectileId).toBe(1);
+    session.fixedUpdate(0.03125);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(state.nextAttackAtSeconds).toBeCloseTo(8.5 + 1.5 / 1.1, 12);
     expect(state.shotgunMagazine).toEqual({ rounds: 0, reloadAtSeconds: 11 });
     expect(state.gunMagazine).toBe(reloadingGun);

@@ -267,6 +267,68 @@ describe("CanvasGameRenderer", () => {
     },
   );
 
+  it.each([
+    ["320 × 480 short portrait", 160, 284],
+    ["640 × 360 short landscape", 608, 192],
+  ])("moves the charger label above the joystick at %s", (_, width, height) => {
+    const { canvas, container, context } = createCanvas(width, height);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+    const view = renderer.readLogicalViewSize()!;
+    const scale = Math.min(width / view.width, height / view.height);
+    const baseRadius = 52 / scale;
+    const centerX = 72 / scale;
+    const centerY = view.height - 72 / scale;
+    let labelFont = "";
+    vi.mocked(context.fillText).mockImplementation((label) => {
+      if (label === "WIND-UP 0.8s") labelFont = context.font;
+    });
+    const snapshot = createRenderSnapshot();
+    const windUp = {
+      id: 1,
+      phase: "active" as const,
+      x: snapshot.playerX - view.width / 2 + centerX,
+      y: snapshot.playerY - view.height / 2 + centerY + 44,
+      collisionRadius: 24,
+      bossAction: { phase: "wind-up" as const, secondsRemaining: 0.8 },
+    };
+    renderer.render({
+      ...snapshot,
+      enemies: [windUp],
+      joystick: {
+        active: true,
+        centerX,
+        centerY,
+        baseRadius,
+        knobX: centerX,
+        knobY: centerY,
+        knobRadius: 22 / scale,
+      },
+    });
+
+    const labelScale = Math.max(1, 1 / scale);
+    const label = vi
+      .mocked(context.fillRect)
+      .mock.calls.find(
+        ([, , , plateHeight]) => plateHeight === 18 * labelScale,
+      );
+    expect(label).toBeDefined();
+    const [, labelY, , labelHeight] = label!;
+    expect((centerY - baseRadius - labelY - labelHeight) * scale).toBeCloseTo(
+      4,
+    );
+    expect(labelFont).toBe(`700 ${12 * labelScale}px sans-serif`);
+    expect(context.fillText).toHaveBeenCalledWith(
+      "WIND-UP 0.8s",
+      expect.any(Number),
+      labelY + 2 * labelScale,
+    );
+    renderer.destroy();
+  });
+
   it("removes action warnings when the boss dies or disappears", () => {
     const { canvas, container, context } = createCanvas(360, 640);
     const renderer = new CanvasGameRenderer(
@@ -622,6 +684,89 @@ describe("CanvasGameRenderer", () => {
     }
   });
 
+  it("draws the selected reach around the player behind the charger cue", () => {
+    const { canvas, container, context, globalAlphas, strokeStyles } =
+      createCanvas(360, 640);
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+    });
+    const boss = createChargerBossState(1, { x: 300, y: 320 });
+    boss.phase = "active";
+    boss.action = {
+      phase: "charge",
+      endsAtSeconds: 0.8,
+      direction: { x: 1, y: 0 },
+    };
+    const enemies = [
+      {
+        id: boss.id,
+        phase: boss.phase,
+        x: boss.position.x,
+        y: boss.position.y,
+        collisionRadius: boss.collisionRadius,
+        bossAction: getBossActionTelegraph(boss, 0, PROTOTYPE_WORLD.bounds)!,
+      },
+    ] as const;
+
+    for (const [playerX, playerY, reachUnits] of [
+      [180, 320, 134.4],
+      [218, 350, 48],
+      [218, 350, 67.2],
+    ] as const) {
+      vi.clearAllMocks();
+      globalAlphas.length = 0;
+      strokeStyles.length = 0;
+      renderer.render(
+        createRenderSnapshot({
+          playerX,
+          playerY,
+          enemies,
+          joystick: null,
+          weaponReachUnits: reachUnits,
+        }),
+      );
+
+      expect(context.translate).toHaveBeenCalledWith(
+        -(playerX - 180),
+        -(playerY - 320),
+      );
+      expect(context.arc).toHaveBeenNthCalledWith(
+        1,
+        playerX,
+        playerY,
+        reachUnits,
+        0,
+        Math.PI * 2,
+      );
+      expect(globalAlphas).toEqual([0.2]);
+      expect(strokeStyles[1]).toBe(initialTheme.colors.effect);
+      const clip = vi.mocked(context.clip).mock.invocationCallOrder[0]!;
+      const translate = vi.mocked(context.translate).mock
+        .invocationCallOrder[0]!;
+      const [rangeStroke, chargerStroke] = vi.mocked(context.stroke).mock
+        .invocationCallOrder;
+      const rangeRestore = vi.mocked(context.restore).mock
+        .invocationCallOrder[0]!;
+      expect(clip).toBeLessThan(translate);
+      expect(translate).toBeLessThan(rangeStroke!);
+      expect(rangeStroke).toBeLessThan(rangeRestore);
+      expect(rangeRestore).toBeLessThan(chargerStroke!);
+    }
+
+    vi.clearAllMocks();
+    renderer.render(createRenderSnapshot({ joystick: null }));
+    expect(context.arc).toHaveBeenCalledExactlyOnceWith(
+      180,
+      320,
+      12,
+      0,
+      Math.PI * 2,
+    );
+    expect(context.stroke).not.toHaveBeenCalled();
+  });
+
   it("shows a readable legal corner and inert outside backdrop with the player centered", () => {
     const { canvas, container, context, globalAlphas } = createCanvas(360, 640);
     const renderer = new CanvasGameRenderer({
@@ -763,7 +908,7 @@ describe("CanvasGameRenderer", () => {
     },
   );
 
-  it("draws projectile snapshot circles after the player", () => {
+  it("draws smaller shotgun pellets alongside gun shots after the player", () => {
     const { canvas, container, context, fillStyles } = createCanvas(360, 640);
     const renderer = new CanvasGameRenderer({
       canvas,
@@ -774,8 +919,8 @@ describe("CanvasGameRenderer", () => {
     renderer.render(
       createRenderSnapshot({
         projectiles: [
-          { id: 7, x: 210, y: 300, collisionRadius: 4 },
-          { id: 8, x: 220, y: 310, collisionRadius: 3 },
+          { id: 7, x: 210, y: 300, weaponKind: "gun" },
+          { id: 8, x: 220, y: 310, weaponKind: "shotgun" },
         ],
         joystick: null,
       }),
@@ -795,8 +940,22 @@ describe("CanvasGameRenderer", () => {
       0,
       Math.PI * 2,
     );
-    expect(context.arc).toHaveBeenNthCalledWith(2, 210, 300, 4, 0, Math.PI * 2);
-    expect(context.arc).toHaveBeenNthCalledWith(3, 220, 310, 3, 0, Math.PI * 2);
+    expect(context.arc).toHaveBeenNthCalledWith(
+      2,
+      210,
+      300,
+      2.4,
+      0,
+      Math.PI * 2,
+    );
+    expect(context.arc).toHaveBeenNthCalledWith(
+      3,
+      220,
+      310,
+      1.2,
+      0,
+      Math.PI * 2,
+    );
     expect(context.fill).toHaveBeenCalledTimes(3);
   });
 

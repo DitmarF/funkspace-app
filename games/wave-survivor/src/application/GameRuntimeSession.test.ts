@@ -495,7 +495,12 @@ describe("GameRuntimeSession complete restart reset", () => {
         input.movementIntent = intent;
         session.fixedUpdate(deltaSeconds);
       }
-      completedRuns.push(structuredClone(readOwnedRuntimeState(session)));
+      const state = readOwnedRuntimeState(session);
+      input.movementIntent = ZERO_MOVEMENT_INTENT;
+      for (let tick = 0; tick < 120 && state.killCount === 0; tick += 1) {
+        session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+      }
+      completedRuns.push(structuredClone(state));
       if (runNumber < 2) session.restart();
     }
 
@@ -508,11 +513,14 @@ describe("GameRuntimeSession complete restart reset", () => {
         currentHealth: 3,
         invulnerableUntilSeconds: 0,
       },
-      nextEnemyId: 4,
+      nextEnemyId: 3,
       nextProjectileId: 2,
       killCount: 1,
     });
-    expect(completedRuns[0]?.enemies.map((enemy) => enemy.id)).toEqual([2, 3]);
+    expect(completedRuns[0]?.enemies.map((enemy) => enemy.id)).toEqual([1, 2]);
+    expect(
+      completedRuns[0]?.enemies.filter(({ phase }) => phase === "dying"),
+    ).toHaveLength(1);
     expect(completedRuns[0]?.projectiles).toEqual([]);
   });
 });
@@ -1136,8 +1144,8 @@ describe("GameRuntimeSession enemy spawning and pursuit", () => {
     expect(firstState.enemies.map((enemy) => enemy.phase)).toEqual(
       secondState.enemies.map((enemy) => enemy.phase),
     );
-    expect(firstState.enemies.map((enemy) => enemy.id)).toEqual([2, 3]);
-    expect(secondState.enemies.map((enemy) => enemy.id)).toEqual([2, 3]);
+    expect(firstState.enemies.map((enemy) => enemy.id)).toEqual([1, 2]);
+    expect(secondState.enemies.map((enemy) => enemy.id)).toEqual([1, 2]);
   });
 
   it("replays the same spawn positions, IDs, and schedule after restart", () => {
@@ -1307,7 +1315,7 @@ describe("GameRuntimeSession automatic attack", () => {
       position: { x: 212, y: 320 },
       direction: { x: 1, y: 0 },
       speedUnitsPerSecond: 320,
-      travelUnits: 800,
+      travelUnits: GUN_DEFINITION.projectileTravelUnits,
       distanceTravelledUnits: 32,
     });
     expect(state.nextProjectileId).toBe(2);
@@ -1448,25 +1456,36 @@ describe("GameRuntimeSession automatic attack", () => {
       randomSource,
       new SeededRandomSource(84),
     );
-    const steps = [FIRST_WAVE_FIRST_SPAWN_SECONDS, ENTRY_LEAD_SECONDS] as const;
+    function renderFirstAttack() {
+      const state = readOwnedRuntimeState(session);
+      for (
+        let tick = 0;
+        tick < 300 && state.projectiles.length === 0;
+        tick += 1
+      ) {
+        session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+      }
+      session.render();
+      return snapshots.at(-1);
+    }
+
     session.start();
-
-    for (const deltaSeconds of steps) session.fixedUpdate(deltaSeconds);
-    session.render();
-    const firstRun = snapshots.at(-1);
-
+    const firstRun = renderFirstAttack();
     session.restart();
-    for (const deltaSeconds of steps) session.fixedUpdate(deltaSeconds);
-    session.render();
-    const secondRun = snapshots.at(-1);
-
+    const secondRun = renderFirstAttack();
     session.restart();
-    for (const deltaSeconds of steps) session.fixedUpdate(deltaSeconds);
-    session.render();
-    const thirdRun = snapshots.at(-1);
+    const thirdRun = renderFirstAttack();
 
     expect(firstRun?.projectiles).toEqual([
-      { id: 1, x: 180, y: 560, collisionRadius: 4 },
+      {
+        id: 1,
+        x: 180,
+        y:
+          320 +
+          GUN_DEFINITION.projectileSpeedUnitsPerSecond *
+            FIXED_SIMULATION_STEP_SECONDS,
+        weaponKind: "gun",
+      },
     ]);
     expect(randomSource.resetCount).toBe(2);
     expect(secondRun).toEqual(firstRun);
@@ -1476,12 +1495,17 @@ describe("GameRuntimeSession automatic attack", () => {
 
 describe("GameRuntimeSession projectile hit resolution", () => {
   it("hits the same enemy after the camera pans or the view narrows", () => {
+    // Fit a closer camera so both movement and resize can hide a short shot.
+    const world = createWorldDefinition({
+      ...PROTOTYPE_WORLD,
+      view: { ...PROTOTYPE_WORLD.view, area: 216 ** 2 },
+    });
     function runShot(viewChange: "none" | "pan" | "narrow") {
-      const state = createInitialRuntimeState();
+      const state = createInitialRuntimeState(world);
       state.player.position = { x: 360, y: 320 };
       configureNonDueTestWave(state);
       const enemy = {
-        ...createBasicEnemyState(1, { x: 620, y: 320 }),
+        ...createBasicEnemyState(1, { x: 490, y: 320 }),
         phase: "active" as const,
         movementSpeedUnitsPerSecond: 0,
         currentHealth: 1,
@@ -2092,7 +2116,7 @@ describe("GameRuntimeSession projectile movement and presentation", () => {
     (_, gap, expectedHealth) => {
       const state = createInitialRuntimeState();
       configureNonDueTestWave(state);
-      const origin = { x: 0, y: 320 };
+      const { position: origin } = state.player;
       const finalX = origin.x + GUN_DEFINITION.projectileTravelUnits;
       const projectile = createProjectileState(
         1,
@@ -2122,12 +2146,12 @@ describe("GameRuntimeSession projectile movement and presentation", () => {
         new SequenceRandomSource([BOTTOM_CENTER_DISTANCE]),
       );
 
-      for (let update = 0; update < 3; update += 1) session.fixedUpdate(0.8);
-      expect(projectile.position.x).toBeCloseTo(768);
+      session.fixedUpdate(0.375);
+      expect(projectile.position.x).toBe(origin.x + 120);
       expect(state.projectiles).toEqual([projectile]);
       expect(enemy.currentHealth).toBe(1);
 
-      session.fixedUpdate(0.8);
+      session.fixedUpdate(0.0625);
 
       expect(projectile.position).toEqual({ x: finalX, y: origin.y });
       expect(state.projectiles).toEqual([]);
@@ -2224,7 +2248,7 @@ describe("GameRuntimeSession projectile movement and presentation", () => {
 
     const snapshotProjectiles = snapshots.at(-1)?.projectiles;
     expect(snapshotProjectiles).toEqual([
-      { id: 1, x: 180, y: 320, collisionRadius: 4 },
+      { id: 1, x: 180, y: 320, weaponKind: "gun" },
     ]);
     expect(Object.isFrozen(snapshotProjectiles)).toBe(true);
     expect(Object.isFrozen(snapshotProjectiles?.[0])).toBe(true);

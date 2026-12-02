@@ -18,14 +18,24 @@ pnpm --filter @funkspace/wave-survivor demo
 
 Open [http://localhost:5173](http://localhost:5173). The demo command builds the
 package before starting Vite on localhost and requires port 5173 to be free.
-Select **Start game**, then use WASD or the arrow keys with the game canvas
-focused. On a phone, drag the virtual joystick at the lower left. Attacks are
-automatic; clear four waves, choose upgrades between waves and defeat the boss.
-The demo displays the result and offers replay.
+Select **Start game**. Move with WASD or the arrow keys and select **1** Knife,
+**2** Gun, or **3** Shotgun. Press **Space** with the Canvas focused to Dash.
+Tab to the action buttons and use Enter or Space for the focused button.
 
-The automatic gun acquires the nearest visible, damageable enemy within 800
+On a phone, keep one thumb on the lower-left joystick and use the right-side
+buttons with the other thumb. Either thumb can touch first. The selected
+button shows a checkmark and pressed state. Firearms show rounds and reload
+state, and Dash shows Ready or Recharging.
+
+Attacks are automatic. A faint ring around the player shows the selected
+weapon's targeting reach throughout play. The ring changes size when you
+switch weapons. The knife still damages enemies in its facing sweep.
+Clear four waves, choose an upgrade after each one, and defeat the charger.
+The result screen offers replay.
+
+The automatic gun acquires the nearest visible, damageable enemy within 134.4
 world units, using the lower enemy ID for ties. A fired shot keeps its launch
-direction through camera movement and travels up to 800 world units. The final
+direction through camera movement and travels up to 134.4 world units. The final
 step stops at that distance and tests contact there before the shot expires.
 The gun starts each attempt with 10 rounds. The tenth shot starts a two-second
 automatic reload from unlimited reserve. Reload uses simulation time, which
@@ -35,14 +45,18 @@ The knife uses a 48-unit center reach, a 120-degree sweep, and 0.8 seconds of
 shared attack recovery. The swing deals 1 damage to each eligible enemy inside
 its sector and displays that sector in world space for 0.15 simulation seconds.
 
-The shotgun acquires one target within 160 world units and fires three pellets
-at −12°, 0°, and +12° from its captured aim. One volley spends one shell and
-starts 1.5 seconds of shared attack recovery. Each pellet can travel up to 160
+The shotgun acquires one target within 67.2 world units, half the gun's reach,
+and fires six pellets across a 45° fan at −22.5°, −13.5°, −4.5°, +4.5°,
++13.5°, and +22.5° from its captured aim.
+One volley spends one shell and
+starts 1.5 seconds of shared attack recovery. Each pellet can travel up to 67.2
 world units and deal 1 damage. The second volley starts a 2.5-second reload
 from unlimited reserve. Each firearm tracks its own magazine and reload.
+The Canvas draws a gun shot at a 2.4-unit radius and each shotgun pellet at a
+1.2-unit radius. Both firearms use a 4-unit collision radius.
 
-The standalone demo starts with the gun. Hosts can use the controller to
-select a weapon or request Dash. The standalone control layout follows in WS-R2.7.
+The standalone demo starts with the gun. Its buttons and keyboard shortcuts
+use the package controller for weapon selection and Dash.
 
 ## Current status and integration
 
@@ -456,7 +470,14 @@ const onStatusChange = (status: GameStatusSnapshot) => {
 const onEvent = (event: GameEvent) => {
   // Announce wave milestones or render event.options for an upgrade choice.
 };
-const game = createGame({ canvas, viewport, theme, onStatusChange, onEvent });
+const game = createGame({
+  canvas,
+  viewport,
+  keyboardScope: inputScope,
+  theme,
+  onStatusChange,
+  onEvent,
+});
 game.start();
 game.selectWeapon("knife");
 game.requestDash();
@@ -477,6 +498,11 @@ factory composes the deterministic runtime, seeded random source, movement
 input, and responsive Canvas renderer. A host supplies a canvas, an
 independently sized viewport boundary, and resolved `GameTheme` values through
 `GameMountOptions`; theme changes are forwarded with `setTheme()`.
+
+The optional `keyboardScope` contains the Canvas and gameplay buttons. Held
+movement and key releases follow focus within it. Leaving the scope clears
+held keys and queued actions. The default scope is the Canvas. The host owns
+the native action buttons and shortcuts.
 
 `selectWeapon(kind)` accepts the public `WeaponKind` values `"gun"`, `"knife"`,
 and `"shotgun"`. It returns whether the request was accepted. The last valid
@@ -532,11 +558,13 @@ into the next wave. Only a valid `chooseUpgrade(id)` initializes that wave and
 resumes the existing loop. Replay selects the gun and starts with full
 magazines and fresh recovery.
 
-The game clears all movement input on pause, restart, window blur, document
-visibility loss, pointer interruption, and destruction. Hosts pause and resume
-the controller when their page visibility changes so hidden time is never
-simulated on return; both the portfolio `GameHost` and standalone demo follow
-that lifecycle contract.
+Pause, restart, window blur, document hiding, and destruction clear movement
+input. Pointer cancellation or lost capture releases the joystick only when
+that pointer owns the stick. The portfolio `GameHost` and standalone demo
+pause on document hiding and resume on return with fresh input.
+
+See the [WS-R2 execution and playtest record](../../docs/tasks/ws-r2-controls-and-device-acceptance.md)
+for the tested build, device preview, and acceptance sequence.
 
 ## Package boundaries
 

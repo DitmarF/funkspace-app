@@ -77,6 +77,38 @@ describe("GameRuntimeSession discrete status", () => {
     expect(onStatusChange).not.toHaveBeenCalled();
   });
 
+  it("publishes combined actions and holstered reload completion without per-step notifications", () => {
+    const { onStatusChange, session, state } = createStatusHarness();
+    state.gunMagazine = { rounds: 0, reloadAtSeconds: 0.125 };
+    session.start();
+    onStatusChange.mockClear();
+
+    expect(session.selectWeapon("knife")).toBe(true);
+    expect(session.requestDash()).toBe(true);
+    expect(onStatusChange).not.toHaveBeenCalled();
+
+    session.fixedUpdate(0.0625);
+    expect(onStatusChange).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        selectedWeapon: "knife",
+        gunAmmo: { rounds: 0, capacity: 10, isReloading: true },
+        shotgunAmmo: INITIAL_COMBAT_STATUS.shotgunAmmo,
+        dashReady: false,
+      }),
+    );
+    session.fixedUpdate(0.0625);
+    expect(onStatusChange).toHaveBeenCalledTimes(2);
+    expect(onStatusChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        selectedWeapon: "knife",
+        gunAmmo: INITIAL_COMBAT_STATUS.gunAmmo,
+        dashReady: false,
+      }),
+    );
+    session.fixedUpdate(0.0625);
+    expect(onStatusChange).toHaveBeenCalledTimes(2);
+  });
+
   it("emits when player health changes", () => {
     const { onStatusChange, session, state } = createStatusHarness();
     session.start();

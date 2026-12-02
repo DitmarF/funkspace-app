@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  createWorldDefinition,
+  PROTOTYPE_WORLD,
+} from "../domain/arena/WorldDefinition.js";
+import {
   calculateLogicalViewSize,
   createCenteredView,
 } from "../domain/arena/WorldView.js";
+import { SHOTGUN_DEFINITION } from "../domain/combat/WeaponDefinition.js";
 import { createChargerBossState } from "../domain/enemies/ChargerBoss.js";
-import { createBasicEnemyState } from "../domain/enemies/index.js";
+import {
+  BASIC_ENEMY_DEFINITION,
+  createBasicEnemyState,
+} from "../domain/enemies/index.js";
 import { doesCircleIntersectBounds } from "../domain/geometry/index.js";
 import {
   createMovementIntent,
@@ -20,8 +28,15 @@ import { FIXED_SIMULATION_STEP_SECONDS } from "../infrastructure/loop/FixedStepL
 import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.js";
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
-function createShotgunHarness() {
-  const state = createInitialRuntimeState();
+const PELLET_DISTANCE_PER_TICK =
+  SHOTGUN_DEFINITION.projectileSpeedUnitsPerSecond *
+  FIXED_SIMULATION_STEP_SECONDS;
+const PELLET_TRAVEL_TICKS = Math.ceil(
+  SHOTGUN_DEFINITION.projectileTravelUnits / PELLET_DISTANCE_PER_TICK,
+);
+
+function createShotgunHarness(world = PROTOTYPE_WORLD) {
+  const state = createInitialRuntimeState(world);
   state.selectedWeapon = "shotgun";
   // Keep the wave open so it never clears a pellet during a collision check.
   state.waveSchedule = createWaveScheduleProgress(
@@ -63,13 +78,18 @@ function createShotgunHarness() {
   );
   session.start();
 
-  const addNormal = (offsetX: number, offsetY = 0) => {
+  const addNormal = (
+    offsetX: number,
+    offsetY = 0,
+    collisionRadius = BASIC_ENEMY_DEFINITION.collisionRadius,
+  ) => {
     const enemy = {
       ...createBasicEnemyState(state.nextEnemyId, {
         x: state.player.position.x + offsetX,
         y: state.player.position.y + offsetY,
       }),
       phase: "active" as const,
+      collisionRadius,
       movementSpeedUnitsPerSecond: 0,
     };
     state.enemies.push(enemy);
@@ -94,7 +114,7 @@ function createShotgunHarness() {
 }
 
 describe("GameRuntimeSession shotgun collision", () => {
-  it("damages the same surviving charger with all three pellets", () => {
+  it("damages the same surviving charger with all six pellets", () => {
     const { state, step } = createShotgunHarness();
     const boss = createChargerBossState(state.nextEnemyId, {
       x: state.player.position.x + 55,
@@ -107,74 +127,92 @@ describe("GameRuntimeSession shotgun collision", () => {
     const initialHealth = boss.currentHealth;
 
     step();
-    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6]);
     step(5);
+    expect(boss.currentHealth).toBe(initialHealth - 4);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 6]);
 
-    expect(boss.currentHealth).toBe(initialHealth - 3);
+    step();
+    expect(boss.currentHealth).toBe(initialHealth - 6);
     expect(boss.phase).toBe("active");
     expect(state.projectiles).toEqual([]);
     expect(state.killCount).toBe(0);
   });
 
-  it("resolves overlapping enemies by ID and keeps a pellet that has no living target", () => {
+  it("resolves overlapping enemies by ID and keeps pellets that have no living target", () => {
     const { state, step, addNormal } = createShotgunHarness();
     const lowerId = addNormal(52);
+    lowerId.currentHealth = 2;
     const higherId = addNormal(52);
     state.enemies.reverse();
 
     step(7);
     expect(lowerId).toMatchObject({ phase: "dying", currentHealth: 0 });
     expect(higherId).toMatchObject({ phase: "active", currentHealth: 1 });
-    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 3]);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 5, 6]);
     expect(state.killCount).toBe(1);
 
     step();
     expect(higherId).toMatchObject({ phase: "dying", currentHealth: 0 });
-    expect(state.projectiles.map(({ id }) => id)).toEqual([3]);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 5, 6]);
     expect(state.killCount).toBe(2);
 
-    step(24);
+    step(PELLET_TRAVEL_TICKS - 8);
     expect(state.projectiles).toEqual([]);
     expect(state.killCount).toBe(2);
     expect([lowerId.currentHealth, higherId.currentHealth]).toEqual([0, 0]);
   });
 
-  it("misses a normal enemy centered in the gap between two rays", () => {
+  it("misses a small enemy just outside the outer pellet path", () => {
     const { state, step, addNormal } = createShotgunHarness();
-    const aim = addNormal(130);
-    const angle = Math.PI / 30;
-    const gap = addNormal(159 * Math.cos(angle), 159 * Math.sin(angle));
+    const aim = addNormal(48);
+    const angle =
+      ((SHOTGUN_DEFINITION.pelletSpreadDegrees / 2 + 6) * Math.PI) / 180;
+    const distance = SHOTGUN_DEFINITION.projectileTravelUnits - 1;
+    // At this distance, the center stays beyond the combined collision radius.
+    const outsideFan = addNormal(
+      distance * Math.cos(angle),
+      distance * Math.sin(angle),
+      2,
+    );
 
     step();
-    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6]);
     // Let every pellet pass through its captured ray after the target moves.
     aim.position.y += 80;
-    step(23);
-    expect(state.projectiles).toHaveLength(3);
+    step(PELLET_TRAVEL_TICKS - 2);
+    expect(state.projectiles).toHaveLength(6);
 
-    step(8);
+    step();
     expect(state.projectiles).toEqual([]);
-    expect([aim.currentHealth, gap.currentHealth]).toEqual([1, 1]);
+    expect([aim.currentHealth, outsideFan.currentHealth]).toEqual([1, 1]);
     expect(state.killCount).toBe(0);
   });
 
   it("keeps offscreen pellets until their travel limit after a pan and resize", () => {
+    // Use a close logical view to exercise offscreen flight at the new range.
+    const world = createWorldDefinition({
+      ...PROTOTYPE_WORLD,
+      view: { ...PROTOTYPE_WORLD.view, area: 132 ** 2 },
+    });
     function runVolley(changeView: boolean) {
       const { state, step, addNormal, getView, panAndNarrow } =
-        createShotgunHarness();
-      const aim = addNormal(144);
+        createShotgunHarness(world);
+      const aim = addNormal(52, 0, 4);
       const launchX = state.player.position.x;
       step();
       const firedPellets = [...state.projectiles];
-      expect(firedPellets).toHaveLength(3);
+      expect(firedPellets).toHaveLength(6);
 
       if (changeView) panAndNarrow();
-      step(28);
+      step(PELLET_TRAVEL_TICKS - 2);
       if (changeView) expect(state.player.position.x).toBeLessThan(launchX);
-      expect(state.projectiles.map(({ id }) => id)).toEqual([1, 3]);
+      expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 4, 5, 6]);
       const nearLimit = [...state.projectiles];
       for (const pellet of nearLimit) {
-        expect(pellet.distanceTravelledUnits).toBeCloseTo((29 * 320) / 60);
+        expect(pellet.distanceTravelledUnits).toBeCloseTo(
+          (PELLET_TRAVEL_TICKS - 1) * PELLET_DISTANCE_PER_TICK,
+        );
         expect(
           doesCircleIntersectBounds(
             pellet.position,
@@ -184,12 +222,14 @@ describe("GameRuntimeSession shotgun collision", () => {
         ).toBe(!changeView);
       }
 
-      step(2);
+      step();
       expect(state.projectiles).toEqual([]);
       expect(state.killCount).toBe(1);
       expect(aim.currentHealth).toBe(0);
       for (const pellet of nearLimit) {
-        expect(pellet.distanceTravelledUnits).toBe(160);
+        expect(pellet.distanceTravelledUnits).toBe(
+          SHOTGUN_DEFINITION.projectileTravelUnits,
+        );
         expect(
           doesCircleIntersectBounds(
             pellet.position,

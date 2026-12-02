@@ -66,9 +66,26 @@ class FakeCanvas extends FakeEventTarget {
   }
 }
 
-function createKeyboardEvent(code: string) {
+class FakeKeyboardScope extends FakeEventTarget {
+  constructor(private readonly descendants: readonly object[]) {
+    super();
+  }
+
+  contains(target: object): boolean {
+    return this.descendants.includes(target);
+  }
+}
+
+function createKeyboardEvent(
+  code: string,
+  options: Partial<KeyboardEvent> = {},
+) {
   const preventDefault = vi.fn();
-  const event = { code, preventDefault } as unknown as KeyboardEvent;
+  const event = {
+    code,
+    preventDefault,
+    ...options,
+  } as unknown as KeyboardEvent;
   return { event, preventDefault };
 }
 
@@ -188,6 +205,21 @@ describe("BrowserKeyboardInput direction mapping", () => {
     expect(preventDefault).not.toHaveBeenCalled();
     expect(input.readMovementIntent()).toEqual({ x: 0, y: 0 });
   });
+
+  it("leaves shortcuts and editable controls to the browser", () => {
+    const { input, surface } = createHarness();
+    const modifier = createKeyboardEvent("KeyA", { metaKey: true });
+    const editable = createKeyboardEvent("ArrowLeft", {
+      target: { nodeType: 1, isContentEditable: true } as EventTarget,
+    });
+
+    surface.emit("keydown", modifier.event);
+    surface.emit("keydown", editable.event);
+
+    expect(modifier.preventDefault).not.toHaveBeenCalled();
+    expect(editable.preventDefault).not.toHaveBeenCalled();
+    expect(input.readMovementIntent()).toEqual({ x: 0, y: 0 });
+  });
 });
 
 describe("BrowserKeyboardInput focus and lifecycle", () => {
@@ -208,6 +240,34 @@ describe("BrowserKeyboardInput focus and lifecycle", () => {
     surface.emit("blur");
 
     expect(input.readMovementIntent()).toEqual({ x: 0, y: 0 });
+  });
+
+  it("keeps held keys and receives keyup as focus moves inside the game scope", () => {
+    const canvas = new FakeCanvas();
+    const action = { nodeType: 1 };
+    const scope = new FakeKeyboardScope([canvas, action]);
+    const input = new BrowserKeyboardInput(
+      canvas as unknown as HTMLCanvasElement,
+      null,
+      scope as unknown as HTMLElement,
+    );
+    scope.emit("keydown", createKeyboardEvent("KeyA").event);
+    scope.emit("focusout", { relatedTarget: action });
+
+    expect(input.readMovementIntent()).toEqual({ x: -1, y: 0 });
+
+    scope.emit("keyup", createKeyboardEvent("KeyA", { shiftKey: true }).event);
+    expect(input.readMovementIntent()).toEqual({ x: 0, y: 0 });
+
+    scope.emit("keydown", createKeyboardEvent("KeyD").event);
+    scope.emit("focusout", { relatedTarget: { nodeType: 1 } });
+    expect(input.readMovementIntent()).toEqual({ x: 0, y: 0 });
+
+    input.destroy();
+    expect(scope.listenerCount("keydown")).toBe(0);
+    expect(scope.listenerCount("keyup")).toBe(0);
+    expect(scope.listenerCount("focusout")).toBe(0);
+    expect(canvas.getAttribute("tabindex")).toBeNull();
   });
 
   it("resets held keys when the browser window loses focus", () => {

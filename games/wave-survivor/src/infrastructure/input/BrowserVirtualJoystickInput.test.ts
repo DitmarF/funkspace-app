@@ -101,7 +101,12 @@ function createPointerEvent(
   overrides: Partial<
     Pick<
       PointerEvent,
-      "button" | "clientX" | "clientY" | "isPrimary" | "pointerId"
+      | "button"
+      | "clientX"
+      | "clientY"
+      | "isPrimary"
+      | "pointerId"
+      | "pointerType"
     >
   > = {},
 ) {
@@ -112,6 +117,7 @@ function createPointerEvent(
     clientY: 0,
     isPrimary: true,
     pointerId: 1,
+    pointerType: "touch",
     preventDefault,
     ...overrides,
   } as unknown as PointerEvent;
@@ -156,7 +162,12 @@ function createHarness(
     overrides: Partial<
       Pick<
         PointerEvent,
-        "button" | "clientX" | "clientY" | "isPrimary" | "pointerId"
+        | "button"
+        | "clientX"
+        | "clientY"
+        | "isPrimary"
+        | "pointerId"
+        | "pointerType"
       >
     > = {},
   ) => {
@@ -197,12 +208,25 @@ describe("BrowserVirtualJoystickInput activation", () => {
     expect(input.readPresentationSnapshot()?.active).toBe(false);
   });
 
-  it("rejects a secondary pointer", () => {
+  it("captures a nonprimary touch when no other pointer owns the stick", () => {
     const { emitPointer, input, surface } = createHarness();
 
     const preventDefault = emitPointer("pointerdown", {
       isPrimary: false,
       pointerId: 2,
+    });
+
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(surface.setPointerCaptureCalls).toEqual([2]);
+    expect(input.readPresentationSnapshot()?.active).toBe(true);
+  });
+
+  it("ignores unsupported mouse buttons inside the joystick", () => {
+    const { emitPointer, input, surface } = createHarness();
+
+    const preventDefault = emitPointer("pointerdown", {
+      button: 2,
+      pointerType: "mouse",
     });
 
     expect(preventDefault).not.toHaveBeenCalled();
@@ -227,6 +251,8 @@ describe("BrowserVirtualJoystickInput activation", () => {
       pointerId: 2,
     });
     emitPointer("pointerup", { pointerId: 2 });
+    emitPointer("pointercancel", { pointerId: 2 });
+    surface.losePointerCapture(2);
 
     expect(secondPointerPreventDefault).not.toHaveBeenCalled();
     expect(surface.setPointerCaptureCalls).toEqual([1]);

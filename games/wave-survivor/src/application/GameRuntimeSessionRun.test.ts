@@ -41,12 +41,12 @@ function createHarness(
 }
 
 describe("provisional normal-run integration", () => {
-  it("enforces the configured caps and clears four waves by steering through wave four", () => {
+  it("enforces the configured caps and clears four waves by steering through the later waves", () => {
     let startedAt = 0;
     const { state, events, session } = createHarness((state) => {
-      if (state.waveSchedule?.currentWaveNumber !== 4)
+      if ((state.waveSchedule?.currentWaveNumber ?? 0) < 3)
         return ZERO_MOVEMENT_INTENT;
-      const angle = (state.simulationTimeSeconds - startedAt) * 0.6;
+      const angle = (state.simulationTimeSeconds - startedAt) * 0.7;
       return createMovementIntent(Math.cos(angle), Math.sin(angle));
     });
     const clearSeconds: number[] = [];
@@ -84,11 +84,11 @@ describe("provisional normal-run integration", () => {
     }
 
     expect(clearSeconds.map((seconds) => Number(seconds.toFixed(2)))).toEqual([
-      6.95, 8.58, 10.48, 15.12,
+      10.58, 11.2, 14.35, 20.52,
     ]);
     expect(session.phase).toBe("choosing-upgrade");
     expect(state.waveSchedule!.currentWaveNumber).toBe(4);
-    expect(state.simulationTimeSeconds).toBeCloseTo(2468 / 60, 5);
+    expect(state.simulationTimeSeconds).toBeCloseTo(3399 / 60, 5);
     expect(state.killCount).toBe(28);
     expect(state.player.currentHealth).toBe(2);
     expect(

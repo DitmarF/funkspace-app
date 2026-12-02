@@ -516,7 +516,7 @@ export class GameRuntimeSession {
           id: projectile.id,
           x: projectile.position.x,
           y: projectile.position.y,
-          collisionRadius: projectile.collisionRadius,
+          weaponKind: projectile.weaponKind,
         }),
       );
     }
@@ -531,6 +531,8 @@ export class GameRuntimeSession {
           this.state.enemies,
         )
       : undefined;
+    const showWeaponRange =
+      this.state.phase === "playing" || this.state.phase === "paused";
     const snapshot: GameRenderSnapshot = Object.freeze({
       phase: this.state.phase,
       simulationTimeSeconds: this.state.simulationTimeSeconds,
@@ -551,6 +553,12 @@ export class GameRuntimeSession {
       enemies,
       ...(lastNormalEnemyId === undefined ? {} : { lastNormalEnemyId }),
       projectiles: Object.freeze(projectileSnapshots),
+      ...(showWeaponRange
+        ? {
+            weaponReachUnits:
+              ATTACK_DEFINITIONS[this.state.selectedWeapon].reachUnits,
+          }
+        : {}),
       ...(this.state.selectedWeapon === KNIFE_DEFINITION.kind
         ? { knifeFacing: this.state.attackFacing }
         : {}),

@@ -11,6 +11,7 @@ export const PROJECTILE_DESPAWN_MARGIN = 32;
 
 type ProjectileLaunch = Pick<
   FirearmDefinition,
+  | "kind"
   | "projectileSpeedUnitsPerSecond"
   | "projectileCollisionRadius"
   | "projectileTravelUnits"
@@ -20,6 +21,7 @@ type ProjectileLaunch = Pick<
 /** Launch data and mutable progress for one deterministic non-homing shot. */
 export interface ProjectileState {
   readonly id: number;
+  readonly weaponKind: FirearmDefinition["kind"];
   readonly origin: Readonly<LogicalPosition>;
   readonly direction: Readonly<LogicalPosition>;
   readonly speedUnitsPerSecond: number;
@@ -66,6 +68,7 @@ export function createProjectileStateFromDirection(
 
   const projectile: ProjectileState = {
     id,
+    weaponKind: launch.kind,
     origin: Object.freeze({ ...origin }),
     direction: Object.freeze({ ...direction }),
     speedUnitsPerSecond: launch.projectileSpeedUnitsPerSecond,

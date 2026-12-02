@@ -39,12 +39,17 @@ export function createGame(options?: GameMountOptions): GameController {
     options && joystickInput
       ? new CompositeMovementInput(
           // The interruption guard owns the production window-blur listener.
-          new BrowserKeyboardInput(options.canvas, null),
+          new BrowserKeyboardInput(options.canvas, null, options.keyboardScope),
           joystickInput,
         )
       : new ZeroMovementInput();
   const input = options
-    ? new BrowserInputInterruptionGuard(deviceInput)
+    ? new BrowserInputInterruptionGuard(
+        deviceInput,
+        undefined,
+        undefined,
+        options.keyboardScope,
+      )
     : deviceInput;
   const session = new GameRuntimeSession(
     createInitialRuntimeState(PROTOTYPE_WORLD),

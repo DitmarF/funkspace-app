@@ -227,7 +227,7 @@ describe("public Dash", () => {
 
   it("commits selection before Dash, delays attacks through landing, and advances reload", () => {
     const { addTarget, controller, session, state, statuses } = createHarness();
-    addTarget(130);
+    addTarget(112);
     state.gunMagazine = { rounds: 0, reloadAtSeconds: 0.125 };
     controller.start();
     expect(controller.selectWeapon("shotgun")).toBe(true);
@@ -246,13 +246,13 @@ describe("public Dash", () => {
     expect(state.activeDash).toBeNull();
     expect(state.nextProjectileId).toBe(1);
     session.fixedUpdate(0.03125);
-    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(statuses.at(-1)?.shotgunAmmo.rounds).toBe(1);
   });
 
   it("continues launched shots and preserves both firearm and knife recovery during Dash", () => {
     const gun = createHarness();
-    gun.addTarget(160);
+    gun.addTarget(120);
     gun.controller.start();
     gun.session.fixedUpdate(0.03125);
     const projectile = gun.state.projectiles[0]!;

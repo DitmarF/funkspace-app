@@ -24,12 +24,14 @@ export class BrowserInputInterruptionGuard implements MovementInputPort {
     private source: MovementInputPort | null,
     private windowTarget: Window | null = getBrowserWindow(),
     private documentTarget: Document | null = getBrowserDocument(),
+    private keyboardScope: HTMLElement | null = null,
   ) {
     this.windowTarget?.addEventListener("blur", this.handleWindowBlur);
     this.documentTarget?.addEventListener(
       "visibilitychange",
       this.handleVisibilityChange,
     );
+    this.keyboardScope?.addEventListener("focusout", this.handleScopeLeave);
   }
 
   readMovementIntent(): MovementIntent {
@@ -59,11 +61,13 @@ export class BrowserInputInterruptionGuard implements MovementInputPort {
       "visibilitychange",
       this.handleVisibilityChange,
     );
+    this.keyboardScope?.removeEventListener("focusout", this.handleScopeLeave);
 
     const source = this.source;
     this.source = null;
     this.windowTarget = null;
     this.documentTarget = null;
+    this.keyboardScope = null;
     source?.reset();
     source?.destroy();
   }
@@ -76,6 +80,20 @@ export class BrowserInputInterruptionGuard implements MovementInputPort {
     if (this.documentTarget?.hidden) {
       this.interrupt();
     }
+  };
+
+  private readonly handleScopeLeave = (event: FocusEvent): void => {
+    const nextTarget = event.relatedTarget;
+    if (
+      nextTarget &&
+      "nodeType" in nextTarget &&
+      this.keyboardScope?.contains(nextTarget as Node)
+    ) {
+      return;
+    }
+
+    // The keyboard scope has ended, while a captured pointer may still steer.
+    this.actionInputGeneration += 1;
   };
 
   private interrupt(): void {

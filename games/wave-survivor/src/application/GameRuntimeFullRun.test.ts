@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { chargerFightMovement } from "../../test-fixtures/chargerFightMovement.js";
 import type { GameEvent } from "../GameEvent.js";
 import type { GameRenderSnapshot } from "../domain/GamePresentationPort.js";
 import {
@@ -20,7 +21,7 @@ import { SeededRandomSource } from "../infrastructure/random/SeededRandomSource.
 import { GameRuntimeSession } from "./GameRuntimeSession.js";
 
 const MAX_STEPS = 9000; // Safety bound (150 simulated seconds), not a completion timer.
-type Script = "circle" | "stationary" | "rectangle";
+type Script = "stationary" | "rectangle";
 type BossStage = "entering" | "wind-up" | "charge" | "recovery";
 
 /** Read-only inspection, following existing internal session tests; never exposed to hosts. */
@@ -56,7 +57,6 @@ function fixture(
   let peak = 0;
   let capacityWait = 0;
   let steps = 0;
-  let bossStartedAtStep: number | null = null;
   let latest: GameRenderSnapshot | null = null;
   const input = {
     intent: ZERO_MOVEMENT_INTENT,
@@ -92,14 +92,11 @@ function fixture(
         peak = 0;
         capacityWait = 0;
       }
-      if (event.type === "wave-started" && event.encounterKind === "boss")
-        bossStartedAtStep = steps;
     },
   );
 
   function begin(replay = false) {
     steps = 0;
-    bossStartedAtStep = null;
     events.length = 0;
     notifications.length = 0;
     samples.length = 0;
@@ -154,26 +151,19 @@ function fixture(
       expect(session.chooseUpgrade(upgrade), diagnostic()).toBe(true);
     }
     expect(session.phase, diagnostic()).toBe("playing");
-    // Circle through the last normal wave to make room during reloads. At boss
-    // entry use the original 1 radian/s turn. The script ignores enemy positions.
     const state = inspect(session);
-    const finalNormalWave =
-      state.waveSchedule?.currentWaveNumber ===
-      PROVISIONAL_RUN_DEFINITION.normalWaves.length;
-    const circleAngle =
-      bossStartedAtStep === null
-        ? (state.simulationTimeSeconds - encounterStarted) * 0.6
-        : (steps - bossStartedAtStep) * STEP;
-    input.intent =
-      script === "circle" && (finalNormalWave || bossStartedAtStep !== null)
-        ? createMovementIntent(Math.cos(circleAngle), Math.sin(circleAngle))
-        : ZERO_MOVEMENT_INTENT;
+    input.intent = ZERO_MOVEMENT_INTENT;
     if (script === "rectangle") {
-      const target = route[waypoint]!;
-      const x = target.x - state.player.position.x;
-      const y = target.y - state.player.position.y;
-      if (Math.hypot(x, y) < 4) waypoint = (waypoint + 1) % route.length;
-      input.intent = createMovementIntent(x, y);
+      const boss = state.enemies.find((enemy) => enemy.kind === "charger");
+      if (boss?.phase === "active") {
+        input.intent = chargerFightMovement(state, boss);
+      } else {
+        const target = route[waypoint]!;
+        const x = target.x - state.player.position.x;
+        const y = target.y - state.player.position.y;
+        if (Math.hypot(x, y) < 4) waypoint = (waypoint + 1) % route.length;
+        input.intent = createMovementIntent(x, y);
+      }
     }
     const live = state.enemies.filter(
       (enemy) => enemy.phase !== "dying",
@@ -263,7 +253,7 @@ function assertCompletion(
   const { session, events, notifications, diagnostic } = harness;
   const state = inspect(session);
   const normalCount = PROVISIONAL_RUN_DEFINITION.normalWaves.length;
-  const waveReached = outcome === "won" ? normalCount + 1 : 4;
+  const waveReached = outcome === "won" ? normalCount + 1 : 3;
   const normalWavesCleared = waveReached - 1;
   const expectedEvents: string[] = [];
   for (let wave = 1; wave <= normalWavesCleared; wave += 1)
@@ -290,7 +280,7 @@ function assertCompletion(
       total + wave.groups.reduce((count, group) => count + group.count, 0),
     0,
   );
-  const expectedKills = outcome === "won" ? normalEnemies + 1 : 27;
+  const expectedKills = outcome === "won" ? normalEnemies + 1 : 17;
   expect(state.killCount).toBe(expectedKills);
   const boss = state.enemies.find((enemy) => enemy.kind === "charger");
   expect(boss?.phase).toBe(outcome === "won" ? "dying" : undefined);
@@ -343,6 +333,7 @@ describe("production full runs without state injection", () => {
       upgrade: UpgradeId;
       script: Script;
       outcome: string;
+      wave: number;
       seconds: number;
       health: number;
       encounters: string;
@@ -373,6 +364,7 @@ describe("production full runs without state injection", () => {
             }
             if (script === "stationary") {
               expect(run.result.outcome, harness.diagnostic()).toBe("lost");
+              expect([3, 4]).toContain(run.result.waveReached);
               expect(state.player.currentHealth).toBe(0);
               expect(
                 run.encounters.reduce(
@@ -389,6 +381,7 @@ describe("production full runs without state injection", () => {
               upgrade,
               script,
               outcome: run.result.outcome,
+              wave: run.result.waveReached,
               seconds: Number(run.result.elapsedSeconds.toFixed(2)),
               health: state.player.currentHealth,
               // Each tuple: simulated duration, damage HP, peak entering/active, capacity-wait seconds.
@@ -418,7 +411,7 @@ describe("production full runs without state injection", () => {
   });
 
   it.each([
-    ["circle", "won"],
+    ["rectangle", "won"],
     ["stationary", "lost"],
   ] as const)(
     "%s earns %s and replays identically to a fresh run",
@@ -459,7 +452,7 @@ describe("production full runs without state injection", () => {
       it.each(["resume", "restart", "destroy"] as const)(
         "pause then %s",
         (action) => {
-          const harness = fixture("circle");
+          const harness = fixture("rectangle");
           try {
             harness.begin();
             harness.reach(stage);

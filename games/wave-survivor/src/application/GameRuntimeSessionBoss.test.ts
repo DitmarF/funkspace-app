@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { chargerFightMovement } from "../../test-fixtures/chargerFightMovement.js";
 import { GUN_DEFINITION } from "../domain/combat/index.js";
 import type { GamePresentationPort } from "../domain/GamePresentationPort.js";
 import type { MovementInputPort } from "../domain/MovementInputPort.js";
@@ -8,10 +9,7 @@ import {
   canEnemyDealContactDamage,
   isEnemyTargetable,
 } from "../domain/enemies/EnemyState.js";
-import {
-  createMovementIntent,
-  ZERO_MOVEMENT_INTENT,
-} from "../domain/movement/index.js";
+import { ZERO_MOVEMENT_INTENT } from "../domain/movement/index.js";
 import { createInitialRuntimeState } from "../domain/state/RuntimeState.js";
 import { createProjectileState } from "../domain/projectiles/index.js";
 import {
@@ -218,6 +216,7 @@ describe("active charger session fixtures", () => {
 
   it("uses automatic targeting and existing projectiles to damage the boss", () => {
     const { state, boss, session } = fixture();
+    boss.position = { x: 180, y: 352 };
     session.fixedUpdate(1 / 60);
     expect(state.projectiles).toHaveLength(1);
     for (let step = 0; step < 90; step += 1) session.fixedUpdate(1 / 60);
@@ -335,30 +334,23 @@ describe("active charger session fixtures", () => {
     session.destroy();
   });
 
-  it.each(["rapid-fire", "swift-movement", "vitality"] as const)(
-    "records a deterministic rectangular-route fight with four %s upgrades",
-    (upgrade) => {
+  it.each([
+    { upgrade: "rapid-fire", expectedSteps: 1827, expectedHealth: 3 },
+    { upgrade: "swift-movement", expectedSteps: 2401, expectedHealth: 3 },
+    { upgrade: "vitality", expectedSteps: 2513, expectedHealth: 7 },
+  ] as const)(
+    "records a deterministic charger fight with four $upgrade upgrades",
+    ({ upgrade, expectedSteps, expectedHealth }) => {
       const { state, boss, input, session } = fixture(upgrade);
-      const route = [
-        { x: 60, y: 480 },
-        { x: 60, y: 160 },
-        { x: 300, y: 160 },
-        { x: 300, y: 480 },
-      ];
-      let waypoint = 0;
-      input.readMovementIntent = () => {
-        const target = route[waypoint]!;
-        const x = target.x - state.player.position.x;
-        const y = target.y - state.player.position.y;
-        if (Math.hypot(x, y) < 4) waypoint = (waypoint + 1) % route.length;
-        return createMovementIntent(x, y);
-      };
-      for (
-        let step = 0;
-        step < 120 * 60 && session.phase === "playing" && state.killCount === 0;
-        step += 1
+      input.readMovementIntent = () => chargerFightMovement(state, boss);
+      let steps = 0;
+      while (
+        steps < 120 * 60 &&
+        session.phase === "playing" &&
+        state.killCount === 0
       ) {
         session.fixedUpdate(1 / 60);
+        steps += 1;
         const { bounds } = state.world;
         const radius = boss.collisionRadius;
         expect(boss.position.x).toBeGreaterThanOrEqual(bounds.x + radius);
@@ -370,14 +362,8 @@ describe("active charger session fixtures", () => {
           bounds.y + bounds.height - radius,
         );
       }
-      // The route includes range, charger wind-up and magazine downtime.
-      const expected = {
-        "rapid-fire": { seconds: 39.7, health: 3 },
-        "swift-movement": { seconds: 53.55, health: 2 },
-        vitality: { seconds: 44.42, health: 7 },
-      }[upgrade];
-      expect(state.simulationTimeSeconds).toBeCloseTo(expected.seconds, 2);
-      expect(state.player.currentHealth).toBe(expected.health);
+      expect(steps).toBe(expectedSteps);
+      expect(state.player.currentHealth).toBe(expectedHealth);
       expect(boss.currentHealth).toBe(0);
       expect(state.killCount).toBe(1);
       expect(session.phase).toBe("playing"); // No terminal integration in this task.

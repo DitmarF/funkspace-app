@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { SHOTGUN_DEFINITION } from "../domain/combat/WeaponDefinition.js";
 import { createBasicEnemyState } from "../domain/enemies/index.js";
 import { createInitialRuntimeState } from "../domain/state/index.js";
 import {
@@ -34,10 +35,12 @@ function createVolleyFixture(selectedWeapon: "shotgun" | "knife" = "shotgun") {
   );
   const target = {
     ...createBasicEnemyState(state.nextEnemyId, {
-      x: state.player.position.x + 96,
+      x: state.player.position.x + 60,
       y: state.player.position.y,
     }),
     phase: "active" as const,
+    // Both inner pellets can hit this target while the four outer rays miss.
+    collisionRadius: 4,
     currentHealth: 100,
     movementSpeedUnitsPerSecond: 0,
   };
@@ -83,17 +86,19 @@ describe("GameRuntimeSession shotgun volleys", () => {
     expect(state.shotgunMagazine).toEqual({ rounds: 1, reloadAtSeconds: null });
     expect(state.nextAttackAtSeconds).toBe(SECOND_VOLLEY_AT);
     expect(state.gunMagazine).toBe(gunReload);
-    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6]);
     const firstPellets = [...state.projectiles];
     const launchOrigin = { ...state.player.position };
-    for (const [index, degrees] of [-12, 0, 12].entries()) {
+    for (const [index, degrees] of [
+      -22.5, -13.5, -4.5, 4.5, 13.5, 22.5,
+    ].entries()) {
       const pellet = firstPellets[index]!;
       expect(pellet).toMatchObject({
         origin: launchOrigin,
         damage: 1,
         collisionRadius: 4,
         speedUnitsPerSecond: 320,
-        travelUnits: 160,
+        travelUnits: SHOTGUN_DEFINITION.projectileTravelUnits,
         distanceTravelledUnits: 10,
       });
       expect(
@@ -115,16 +120,22 @@ describe("GameRuntimeSession shotgun volleys", () => {
       expect(position.y).toBeCloseTo(launchOrigin.y + 20 * direction.y, 12);
     }
 
+    advanceTo(6 * STEP_SECONDS);
+    expect(target.currentHealth).toBe(98);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([1, 2, 5, 6]);
+
     advanceTo(SECOND_VOLLEY_AT - STEP_SECONDS);
-    expect(state.nextProjectileId).toBe(4);
-    expect(target.currentHealth).toBe(99);
+    expect(state.nextProjectileId).toBe(7);
+    expect(target.currentHealth).toBe(98);
 
     advanceTo(SECOND_VOLLEY_AT);
     const shotgunReload = { rounds: 0, reloadAtSeconds: SHOTGUN_RELOAD_AT };
     expect(state.shotgunMagazine).toEqual(shotgunReload);
     expect(state.gunMagazine).toBe(gunReload);
     expect(state.nextAttackAtSeconds).toBe(SECOND_VOLLEY_AT + 1.5);
-    expect(state.projectiles.map(({ id }) => id)).toEqual([4, 5, 6]);
+    expect(state.projectiles.map(({ id }) => id)).toEqual([
+      7, 8, 9, 10, 11, 12,
+    ]);
     expect(state.projectiles.map(({ direction }) => direction)).toEqual(
       firstPellets.map(({ direction }) => direction),
     );
@@ -132,10 +143,10 @@ describe("GameRuntimeSession shotgun volleys", () => {
     advanceTo(2.75);
     expect(state.gunMagazine).toEqual({ rounds: 10, reloadAtSeconds: null });
     expect(state.shotgunMagazine).toEqual(shotgunReload);
-    expect(target.currentHealth).toBe(98);
+    expect(target.currentHealth).toBe(96);
 
     advanceTo(SHOTGUN_RELOAD_AT - STEP_SECONDS);
-    expect(state.nextProjectileId).toBe(7);
+    expect(state.nextProjectileId).toBe(13);
     expect(state.shotgunMagazine).toEqual(shotgunReload);
     state.selectedWeapon = "knife";
 
@@ -143,7 +154,7 @@ describe("GameRuntimeSession shotgun volleys", () => {
     expect(state.shotgunMagazine).toEqual({ rounds: 2, reloadAtSeconds: null });
     advanceTo(SHOTGUN_RELOAD_AT + STEP_SECONDS);
     expect(state.shotgunMagazine).toEqual({ rounds: 2, reloadAtSeconds: null });
-    expect(state.nextProjectileId).toBe(7);
+    expect(state.nextProjectileId).toBe(13);
   });
 
   it("repeats seeded pellet traces without changing spawns or upgrade draws", () => {
@@ -193,12 +204,12 @@ describe("GameRuntimeSession shotgun volleys", () => {
     expect(
       shotgun.flights.map((pellets) => pellets.map(({ id }) => id)),
     ).toEqual([
-      [1, 2, 3],
-      [1, 2, 3],
-      [4, 5, 6],
-      [4, 5, 6],
+      [1, 2, 3, 4, 5, 6],
+      [1, 2, 3, 4, 5, 6],
+      [7, 8, 9, 10, 11, 12],
+      [7, 8, 9, 10, 11, 12],
     ]);
-    expect(shotgun.health).toBe(98);
+    expect(shotgun.health).toBe(96);
     expect(control.health).toBe(100);
     expect(shotgun.spawns).toEqual(control.spawns);
     expect(shotgun.spawnDraws).toEqual(control.spawnDraws);

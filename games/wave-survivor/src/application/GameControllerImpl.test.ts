@@ -925,6 +925,7 @@ describe("GameController runtime lifecycle", () => {
         killCount: 0,
         enemies: [],
         projectiles: [],
+        weaponReachUnits: 134.4,
         joystick: null,
       });
     },

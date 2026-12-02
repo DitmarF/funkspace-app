@@ -25,6 +25,7 @@ export type GameEvent = PackageGameEvent;
 export interface GameMountOptions {
   readonly canvas: HTMLCanvasElement;
   readonly viewport: HTMLElement;
+  readonly keyboardScope?: HTMLElement;
   readonly theme: GameTheme;
   readonly onStatusChange?: (snapshot: GameStatusSnapshot) => void;
   readonly onEvent?: (event: GameEvent) => void;

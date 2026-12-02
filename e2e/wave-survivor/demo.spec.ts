@@ -1,8 +1,20 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type CDPSession,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { INITIAL_UPGRADE_DEFINITIONS } from "../../games/wave-survivor/src/domain/upgrades/index.js";
 import { colors } from "../../common/generated/colors.js";
+import { PROTOTYPE_WORLD } from "../../games/wave-survivor/src/domain/arena/WorldDefinition.js";
+import { calculateLogicalViewSize } from "../../games/wave-survivor/src/domain/arena/WorldView.js";
 import type { GameRenderSnapshot } from "../../games/wave-survivor/src/domain/GamePresentationPort.js";
-import type { RunResult } from "../../games/wave-survivor/src/index.js";
+import type {
+  GameStatusSnapshot,
+  RunResult,
+  WeaponKind,
+} from "../../games/wave-survivor/src/index.js";
 
 const options = INITIAL_UPGRADE_DEFINITIONS.map(
   ({ id, title, description }) => ({
@@ -127,6 +139,12 @@ interface RuntimeTrace {
   readonly snapshot: GameRenderSnapshot | null;
 }
 
+interface ControlTrace {
+  readonly status: GameStatusSnapshot;
+  readonly weapons: readonly WeaponKind[];
+  readonly dashRequests: readonly boolean[];
+}
+
 async function openTracedRuntime(page: Page): Promise<void> {
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1_000));
@@ -136,9 +154,33 @@ async function openTracedRuntime(page: Page): Promise<void> {
     route.fulfill({
       contentType: "text/javascript",
       body: `
-        export { createGame } from "./createGame.js";
+        import { createGame as mountGame } from "./createGame.js";
         import { CanvasGameRenderer } from "./renderer/CanvasGameRenderer.js";
         const trace = globalThis.waveSurvivorTrace = { frames: 0, snapshot: null };
+        const controls = globalThis.waveSurvivorControls = {
+          status: null, weapons: [], dashRequests: [],
+        };
+        export function createGame(options) {
+          const controller = mountGame({
+            ...options,
+            onStatusChange(status) {
+              controls.status = status;
+              options.onStatusChange?.(status);
+            },
+          });
+          const selectWeapon = controller.selectWeapon.bind(controller);
+          const requestDash = controller.requestDash.bind(controller);
+          controller.selectWeapon = (weapon) => {
+            controls.weapons.push(weapon);
+            return selectWeapon(weapon);
+          };
+          controller.requestDash = () => {
+            const accepted = requestDash();
+            controls.dashRequests.push(accepted);
+            return accepted;
+          };
+          return controller;
+        }
         const render = CanvasGameRenderer.prototype.render;
         CanvasGameRenderer.prototype.render = function (snapshot) {
           trace.frames += 1;
@@ -490,6 +532,587 @@ test.describe("native joystick steering in a fitted landscape mount", () => {
     );
   });
 });
+
+type TouchPoint = { id: number; x: number; y: number; force?: number };
+
+function dispatchTouch(
+  cdp: CDPSession,
+  type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+  ...touchPoints: TouchPoint[]
+) {
+  return cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+}
+
+function weaponButton(page: Page, weapon: WeaponKind): Locator {
+  return page.locator(`#game-actions button[data-weapon="${weapon}"]`);
+}
+
+async function buttonTouch(button: Locator, id: number): Promise<TouchPoint> {
+  const box = await button.boundingBox();
+  if (!box) throw new Error("Action button is outside the layout.");
+  return { id, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function gameplaySnapshot(page: Page): Promise<GameRenderSnapshot> {
+  const { snapshot } = await readRuntimeTrace(page);
+  if (!snapshot) throw new Error("The runtime has not presented a frame.");
+  return snapshot;
+}
+
+async function readControlTrace(page: Page): Promise<ControlTrace> {
+  return page.evaluate(
+    () =>
+      (
+        globalThis as typeof globalThis & {
+          waveSurvivorControls: ControlTrace;
+        }
+      ).waveSurvivorControls,
+  );
+}
+
+async function joystickTouch(page: Page, id: number) {
+  const { fitted } = await readRuntimeSurface(page);
+  const { joystick } = await gameplaySnapshot(page);
+  if (!joystick) throw new Error("The joystick is outside the layout.");
+  const logical = calculateLogicalViewSize(
+    PROTOTYPE_WORLD.view,
+    fitted.width / fitted.height,
+  );
+  const scale = fitted.width / logical.width;
+  return {
+    point: {
+      id,
+      x: fitted.x + joystick.centerX * scale,
+      y: fitted.y + joystick.centerY * scale,
+    },
+    radius: joystick.baseRadius * scale,
+  };
+}
+
+test.describe("combined gameplay with two browser touch contacts", () => {
+  test.use({ hasTouch: true, deviceScaleFactor: 3 });
+
+  for (const actionFirst of [false, true]) {
+    test(`steers through selection and Dash with ${actionFirst ? "action" : "joystick"} down first`, async ({
+      context,
+      page,
+    }) => {
+      await openTracedRuntime(page);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("button", { name: "Start game" }).tap();
+      await page.clock.runFor(64);
+      const liveRegion = page.locator("#game-announcement");
+      const initialAnnouncement = await liveRegion.textContent();
+      const cdp = await context.newCDPSession(page);
+      const knife = weaponButton(page, "knife");
+      const dash = page.locator("#game-dash");
+      const initialX = (await gameplaySnapshot(page)).playerX;
+
+      async function touchPair(action: TouchPoint) {
+        const { point, radius } = await joystickTouch(page, 11);
+        if (actionFirst) await dispatchTouch(cdp, "touchStart", action);
+        await dispatchTouch(cdp, "touchStart", point);
+        if (!actionFirst) await dispatchTouch(cdp, "touchStart", action);
+        const moved = { ...point, x: point.x + radius * 0.7 };
+        await dispatchTouch(cdp, "touchMove", moved);
+        return moved;
+      }
+
+      const knifeTouch = await buttonTouch(knife, 12);
+      let held = await touchPair(knifeTouch);
+      await page.clock.runFor(96);
+      const withBothDown = await gameplaySnapshot(page);
+      expect(withBothDown.joystick?.active).toBe(true);
+      expect(withBothDown.playerX).toBeGreaterThan(initialX);
+      expect((await readControlTrace(page)).status.selectedWeapon).toBe("gun");
+
+      if (actionFirst) {
+        await dispatchTouch(cdp, "touchEnd", held);
+        await page.clock.runFor(64);
+        const afterStickRelease = await gameplaySnapshot(page);
+        expect(afterStickRelease.joystick?.active).toBe(false);
+        expect(afterStickRelease.playerX).toBe(withBothDown.playerX);
+        expect((await readControlTrace(page)).status.selectedWeapon).toBe(
+          "gun",
+        );
+      }
+      await dispatchTouch(cdp, "touchEnd", knifeTouch);
+      await page.clock.runFor(64);
+      const afterSelection = await gameplaySnapshot(page);
+      await expect(knife).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator("#game-ammo")).toBeHidden();
+      expect((await readControlTrace(page)).weapons).toEqual(["knife"]);
+
+      if (!actionFirst) {
+        expect(afterSelection.joystick?.active).toBe(true);
+        expect(afterSelection.playerX).toBeGreaterThan(withBothDown.playerX);
+        await page.setViewportSize({ width: 640, height: 360 });
+        await expect
+          .poll(async () => {
+            const { fitted } = await readRuntimeSurface(page);
+            return fitted.width / fitted.height;
+          })
+          .toBeCloseTo(16 / 9);
+        await dispatchTouch(cdp, "touchMove", { ...held, force: 0.8 });
+        await page.clock.runFor(96);
+        const afterRotation = await gameplaySnapshot(page);
+        expect(afterRotation.joystick?.active).toBe(true);
+        expect(afterRotation.playerX).toBeGreaterThan(afterSelection.playerX);
+      }
+
+      const dashTouch = await buttonTouch(dash, 13);
+      if (actionFirst) {
+        held = await touchPair(dashTouch);
+      } else {
+        await dispatchTouch(cdp, "touchStart", dashTouch);
+      }
+      await page.clock.runFor(64);
+      const beforeDash = await gameplaySnapshot(page);
+      expect(beforeDash.joystick?.active).toBe(true);
+      expect((await readControlTrace(page)).status.dashReady).toBe(true);
+
+      await dispatchTouch(cdp, "touchEnd", dashTouch);
+      await page.clock.runFor(96);
+      const duringDash = await gameplaySnapshot(page);
+      expect(duringDash.joystick?.active).toBe(true);
+      expect(duringDash.isPlayerInvulnerable).toBe(true);
+      expect(duringDash.playerX - beforeDash.playerX).toBeGreaterThan(20);
+      expect((await readControlTrace(page)).dashRequests).toEqual([true]);
+      await expect(dash).toHaveAttribute("aria-disabled", "true");
+
+      await page.clock.runFor(160);
+      const afterDash = await gameplaySnapshot(page);
+      expect(afterDash.isPlayerInvulnerable).toBe(false);
+      expect(afterDash.playerX).toBeGreaterThan(duringDash.playerX);
+      expect(afterDash.joystick?.active).toBe(true);
+      await dispatchTouch(cdp, "touchEnd", held);
+      await page.clock.runFor(96);
+      const afterBothRelease = await gameplaySnapshot(page);
+      expect(afterBothRelease.joystick?.active).toBe(false);
+      expect(afterBothRelease.playerX).toBe(afterDash.playerX);
+      await expect(liveRegion).toHaveText(initialAnnouncement!);
+    });
+  }
+
+  test("a pointercancel on either owner leaves the other browser contact usable", async ({
+    context,
+    page,
+  }) => {
+    await openTracedRuntime(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Start game" }).tap();
+    await page.clock.runFor(64);
+    const cdp = await context.newCDPSession(page);
+    const canvas = page.locator("#game-canvas");
+    const shotgun = weaponButton(page, "shotgun");
+
+    async function recordPointer(owner: Locator) {
+      await owner.evaluate((element) => {
+        element.addEventListener(
+          "pointerdown",
+          (event) => {
+            element.setAttribute(
+              "data-test-pointer-id",
+              String((event as PointerEvent).pointerId),
+            );
+          },
+          { once: true },
+        );
+      });
+    }
+
+    // CDP cancels the entire native touch sequence. Deliver a per-pointer
+    // cancellation to its observed owner while the other CDP touch is active.
+    async function cancelPointer(owner: Locator) {
+      const pointerId = await owner.getAttribute("data-test-pointer-id");
+      expect(pointerId).not.toBeNull();
+      await owner.dispatchEvent("pointercancel", {
+        bubbles: true,
+        pointerId: Number(pointerId),
+        pointerType: "touch",
+      });
+    }
+
+    const { point, radius } = await joystickTouch(page, 21);
+    const held = { ...point, x: point.x + radius * 0.7 };
+    const action = await buttonTouch(shotgun, 22);
+    await recordPointer(canvas);
+    await recordPointer(shotgun);
+    await dispatchTouch(cdp, "touchStart", point);
+    await dispatchTouch(cdp, "touchStart", action);
+    await dispatchTouch(cdp, "touchMove", held);
+    await page.clock.runFor(64);
+    const beforeActionCancel = await gameplaySnapshot(page);
+    expect(beforeActionCancel.joystick?.active).toBe(true);
+    await cancelPointer(shotgun);
+    await dispatchTouch(cdp, "touchEnd", action);
+    await page.clock.runFor(64);
+    expect((await readControlTrace(page)).weapons).toEqual([]);
+    const afterActionCancel = await gameplaySnapshot(page);
+    expect(afterActionCancel.joystick?.active).toBe(true);
+    expect(afterActionCancel.playerX).toBeGreaterThan(
+      beforeActionCancel.playerX,
+    );
+
+    await dispatchTouch(cdp, "touchStart", action);
+    await cancelPointer(canvas);
+    await page.clock.runFor(64);
+    const afterStickCancel = await gameplaySnapshot(page);
+    expect(afterStickCancel.joystick?.active).toBe(false);
+    expect(afterStickCancel.playerX).toBe(afterActionCancel.playerX);
+    await dispatchTouch(cdp, "touchEnd", action);
+    await dispatchTouch(cdp, "touchEnd", held);
+    await page.clock.runFor(64);
+    await expect(shotgun).toHaveAttribute("aria-pressed", "true");
+    expect((await readControlTrace(page)).weapons).toEqual(["shotgun"]);
+    expect((await gameplaySnapshot(page)).playerX).toBe(
+      afterStickCancel.playerX,
+    );
+  });
+});
+
+test("keeps keyboard movement through control focus and preserves native button activation", async ({
+  page,
+}) => {
+  await openTracedRuntime(page);
+  const canvas = page.locator("#game-canvas");
+  const knife = weaponButton(page, "knife");
+  const gun = weaponButton(page, "gun");
+  const shotgun = weaponButton(page, "shotgun");
+  const dash = page.locator("#game-dash");
+  await expect(page.locator("#game-intro")).toContainText("Dash");
+  await page.getByRole("button", { name: "Start game" }).click();
+  await expect(canvas).toBeFocused();
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.press("1");
+  await page.clock.runFor(96);
+  await expect(knife).toHaveAttribute("aria-pressed", "true");
+  const beforeFocusChange = await gameplaySnapshot(page);
+
+  await gun.focus();
+  await page.keyboard.press("Space");
+  await page.clock.runFor(64);
+  await expect(gun).toHaveAttribute("aria-pressed", "true");
+  expect((await readControlTrace(page)).dashRequests).toEqual([]);
+  expect((await gameplaySnapshot(page)).playerX).toBeGreaterThan(
+    beforeFocusChange.playerX,
+  );
+  await page.keyboard.press("3");
+  await page.clock.runFor(64);
+  await expect(shotgun).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("2");
+  await page.clock.runFor(64);
+  await expect(gun).toHaveAttribute("aria-pressed", "true");
+
+  await shotgun.focus();
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.clock.runFor(64);
+  await expect(shotgun).toHaveAttribute("aria-pressed", "true");
+  expect((await readControlTrace(page)).weapons).toEqual([
+    "knife",
+    "gun",
+    "shotgun",
+    "gun",
+    "shotgun",
+  ]);
+  await page.keyboard.up("ArrowRight");
+  const afterKeyUp = await gameplaySnapshot(page);
+  await page.clock.runFor(64);
+  expect((await gameplaySnapshot(page)).playerX).toBe(afterKeyUp.playerX);
+
+  await dash.focus();
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await page.clock.runFor(96);
+  expect((await readControlTrace(page)).dashRequests).toEqual([true]);
+  expect((await gameplaySnapshot(page)).isPlayerInvulnerable).toBe(true);
+  await page.clock.runFor(160);
+  expect((await gameplaySnapshot(page)).isPlayerInvulnerable).toBe(false);
+  await expect(dash).toBeFocused();
+
+  await page.locator("#game-input-scope").evaluate((scope) => {
+    const outside = document.createElement("button");
+    outside.id = "test-outside-game";
+    outside.textContent = "Outside game";
+    scope.after(outside);
+    window.addEventListener("keydown", (event) => {
+      if (event.target === outside && event.code === "ArrowDown") {
+        outside.dataset.arrowPrevented = String(event.defaultPrevented);
+      }
+    });
+  });
+  await page.keyboard.down("ArrowLeft");
+  await page.clock.runFor(64);
+  const beforeTab = await gameplaySnapshot(page);
+  await page.keyboard.press("Tab");
+  const outside = page.locator("#test-outside-game");
+  await expect(outside).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(outside).toHaveAttribute("data-arrow-prevented", "false");
+  await page.clock.runFor(64);
+  expect((await gameplaySnapshot(page)).playerX).toBe(beforeTab.playerX);
+  await page.keyboard.up("ArrowLeft");
+});
+
+test("keeps the selected weapon's reach ring centered on the moving player", async ({
+  page,
+}) => {
+  await openTracedRuntime(page);
+  const gunReach = 134.4;
+  const shotgunReach = gunReach / 2;
+  const knifeReach = 48;
+  type RangeStroke = { x: number; y: number; radius: number; alpha: number };
+  await page.evaluate(
+    (reachValues) => {
+      const canvas = document.querySelector("#game-canvas");
+      const strokes: RangeStroke[] = [];
+      let rangeArc: Omit<RangeStroke, "alpha"> | undefined;
+      Object.assign(globalThis, { weaponRangeStrokes: strokes });
+      const originalArc = CanvasRenderingContext2D.prototype.arc;
+      CanvasRenderingContext2D.prototype.arc = function (...args) {
+        const [x, y, radius, start, end] = args;
+        if (this.canvas === canvas) {
+          rangeArc =
+            reachValues.includes(radius) &&
+            Math.abs(Math.abs(end - start) - Math.PI * 2) < 1e-8
+              ? { x, y, radius }
+              : undefined;
+        }
+        originalArc.apply(this, args);
+      };
+      const originalStroke = CanvasRenderingContext2D.prototype.stroke;
+      CanvasRenderingContext2D.prototype.stroke = function (
+        ...args: [] | [Path2D]
+      ) {
+        if (this.canvas === canvas && rangeArc && args.length === 0) {
+          strokes.push({ ...rangeArc, alpha: this.globalAlpha });
+          rangeArc = undefined;
+        }
+        Reflect.apply(originalStroke, this, args);
+      };
+    },
+    [gunReach, shotgunReach, knifeReach],
+  );
+  const drainStrokes = () =>
+    page.evaluate(() =>
+      (
+        globalThis as typeof globalThis & {
+          weaponRangeStrokes: RangeStroke[];
+        }
+      ).weaponRangeStrokes.splice(0),
+    );
+  const expectRange = async (reachUnits: number) => {
+    const snapshot = await gameplaySnapshot(page);
+    expect(snapshot.weaponReachUnits).toBe(reachUnits);
+    expect((await drainStrokes()).at(-1)).toEqual({
+      x: snapshot.playerX,
+      y: snapshot.playerY,
+      radius: reachUnits,
+      alpha: 0.2,
+    });
+    return snapshot;
+  };
+
+  await page.getByRole("button", { name: "Start game" }).click();
+  await page.clock.runFor(64);
+  const initial = await expectRange(gunReach);
+  await page.clock.runFor(1_500);
+  const gun = await expectRange(gunReach);
+  expect(
+    gun.simulationTimeSeconds - initial.simulationTimeSeconds,
+  ).toBeGreaterThan(1.2);
+
+  await weaponButton(page, "shotgun").click();
+  expect((await readControlTrace(page)).status.selectedWeapon).toBe("gun");
+  await page.keyboard.down("ArrowRight");
+  await page.clock.runFor(64);
+  const shotgun = await expectRange(shotgunReach);
+  await page.clock.runFor(1_500);
+  const moved = await expectRange(shotgunReach);
+  expect(
+    moved.simulationTimeSeconds - shotgun.simulationTimeSeconds,
+  ).toBeGreaterThan(1.2);
+  expect(moved.playerX).toBeGreaterThan(shotgun.playerX);
+  await page.keyboard.up("ArrowRight");
+
+  await setVisibility(page, true);
+  await page.clock.runFor(1_500);
+  expect((await gameplaySnapshot(page)).simulationTimeSeconds).toBe(
+    moved.simulationTimeSeconds,
+  );
+  await setVisibility(page, false);
+  await page.clock.runFor(64);
+  await expectRange(shotgunReach);
+
+  await page.keyboard.press("1");
+  await page.clock.runFor(64);
+  await expectRange(knifeReach);
+  await page.clock.runFor(1_500);
+  await expectRange(knifeReach);
+});
+
+test("gameplay Space needs fresh input after hide, replay and remount", async ({
+  page,
+}) => {
+  await openTracedRuntime(page);
+  const canvas = page.locator("#game-canvas");
+  await page.getByRole("button", { name: "Start game" }).click();
+  await page.clock.runFor(64);
+  await page.keyboard.down("ArrowDown");
+  await page.clock.runFor(96);
+  await setVisibility(page, true);
+  const beforeHide = await readRuntimeTrace(page);
+  await page.clock.runFor(512);
+  expect(await readRuntimeTrace(page)).toEqual(beforeHide);
+  await setVisibility(page, false);
+  await expect(canvas).toHaveAttribute("data-game-state", "playing");
+  await page.keyboard.down("ArrowDown"); // The held key repeats after resume.
+  await page.clock.runFor(96);
+  expect((await gameplaySnapshot(page)).playerY).toBe(
+    beforeHide.snapshot!.playerY,
+  );
+  await page.keyboard.up("ArrowDown");
+
+  await canvas.focus();
+  await page.keyboard.press("1");
+  await page.clock.runFor(64);
+  await expect(weaponButton(page, "knife")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await page.clock.runFor(96);
+  expect((await readControlTrace(page)).dashRequests).toEqual([true]);
+  expect((await readControlTrace(page)).status.dashReady).toBe(false);
+
+  await page.locator("#game-replay").dispatchEvent("click");
+  await page.clock.runFor(64);
+  expect((await readControlTrace(page)).status).toMatchObject({
+    selectedWeapon: "gun",
+    gunAmmo: { rounds: 10, isReloading: false },
+    shotgunAmmo: { rounds: 2, isReloading: false },
+    dashReady: true,
+  });
+  expect(await gameplaySnapshot(page)).toMatchObject({
+    playerX: 180,
+    playerY: 320,
+    isPlayerInvulnerable: false,
+  });
+  await expect(canvas).toBeFocused();
+  const beforeDestroy = await readRuntimeTrace(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await page.locator("#game-dash").dispatchEvent("click");
+  await page.clock.runFor(128);
+  expect(await readRuntimeTrace(page)).toEqual(beforeDestroy);
+  expect((await readControlTrace(page)).dashRequests).toEqual([true]);
+
+  await page.reload();
+  await expect(canvas).toHaveAttribute("data-game-state", "idle");
+  await page.getByRole("button", { name: "Start game" }).click();
+  await page.keyboard.press("Space");
+  await page.clock.runFor(96);
+  expect((await readControlTrace(page)).dashRequests).toEqual([true]);
+  expect((await gameplaySnapshot(page)).isPlayerInvulnerable).toBe(true);
+});
+
+for (const profile of [
+  { width: 320, height: 480 },
+  { width: 640, height: 360 },
+  { width: 390, height: 844 },
+  { width: 390, height: 600, enlarged: true },
+]) {
+  test(`keeps the right controls reachable at ${profile.width}×${profile.height}${profile.enlarged ? " with 200% root text" : ""}`, async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({
+      colorScheme: "dark",
+      forcedColors: profile.enlarged ? "active" : "none",
+      reducedMotion: "reduce",
+    });
+    await openTracedRuntime(page);
+    await page.setViewportSize({
+      width: profile.width,
+      height: profile.height,
+    });
+    if (profile.enlarged) {
+      await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    }
+    await page.getByRole("button", { name: "Start game" }).click();
+    await page.clock.runFor(64);
+
+    const buttons = page.locator("#game-actions button");
+    const readButtons = async () =>
+      buttons.evaluateAll((elements) =>
+        elements.map((element) => element.getBoundingClientRect().toJSON()),
+      );
+    const initial = await readButtons();
+    expect(initial).toHaveLength(4);
+    const { fitted } = await readRuntimeSurface(page);
+    for (const [index, control] of initial.entries()) {
+      expect(control.width).toBeGreaterThanOrEqual(44);
+      expect(control.height).toBeGreaterThanOrEqual(44);
+      expect(control.x).toBeGreaterThanOrEqual(fitted.x + fitted.width - 1);
+      expect(control.right).toBeLessThanOrEqual(profile.width + 1);
+      expect(control.top).toBeGreaterThanOrEqual(-1);
+      expect(control.bottom).toBeLessThanOrEqual(profile.height + 1);
+      for (const other of initial.slice(0, index)) {
+        expect(
+          control.left >= other.right ||
+            control.right <= other.left ||
+            control.top >= other.bottom ||
+            control.bottom <= other.top,
+        ).toBe(true);
+      }
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(profile.width + 1);
+    const { point, radius } = await joystickTouch(page, 1);
+    expect(radius * 2).toBeGreaterThanOrEqual(44);
+    expect(point.x - radius).toBeGreaterThanOrEqual(0);
+    expect(point.y + radius).toBeLessThanOrEqual(profile.height);
+
+    if (profile.height === 844) {
+      const liveRegion = page.locator("#game-announcement");
+      const initialAnnouncement = await liveRegion.textContent();
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        if ((await readControlTrace(page)).status.gunAmmo.rounds < 10) break;
+        await page.clock.runFor(128);
+      }
+      expect((await readControlTrace(page)).status.gunAmmo.rounds).toBeLessThan(
+        10,
+      );
+      await expect(liveRegion).toHaveText(initialAnnouncement!);
+    }
+
+    await page.keyboard.press("1");
+    await page.clock.runFor(64);
+    await expect(weaponButton(page, "knife")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.locator("#game-ammo")).toBeHidden();
+    expect(await readButtons()).toEqual(initial);
+    await page.keyboard.press("3");
+    await page.keyboard.press("Space");
+    await page.clock.runFor(64);
+    await expect(weaponButton(page, "shotgun")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.locator("#game-ammo")).toBeVisible();
+    await expect(page.locator("#game-dash-state")).toHaveText("Recharging");
+    expect(await readButtons()).toEqual(initial);
+    await page.screenshot({
+      path: testInfo.outputPath("combined-controls.png"),
+    });
+  });
+}
 
 test("real runtime stays idle until keyboard Start and only resumes paused gameplay", async ({
   page,

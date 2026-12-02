@@ -40,6 +40,13 @@ const BOSS_ENTRY_INWARD = {
   bottom: { x: 0, y: -1 },
   left: { x: 1, y: 0 },
 } as const;
+const BOSS_LABEL_WIDTH = 144;
+const BOSS_LABEL_HEIGHT = 18;
+const BOSS_LABEL_TOP_OFFSET = 2;
+const BOSS_LABEL_MIN_Y = 72;
+const BOSS_LABEL_VIEW_INSET = 2;
+const BOSS_LABEL_JOYSTICK_GAP = 4;
+const BOSS_LABEL_FONT_SIZE = 12;
 const ENEMY_LINE_WIDTH = 2;
 const PLAYER_INVULNERABILITY_RING_GAP = 4;
 const PLAYER_INVULNERABILITY_RING_LINE_WIDTH = 2;
@@ -47,6 +54,13 @@ const DASH_FACING_LINE_WIDTH = 2;
 const KNIFE_CUE_LINE_WIDTH = 2;
 const KNIFE_FACING_GAP = 3;
 const KNIFE_FACING_LENGTH = 6;
+const SHOTGUN_PELLET_RENDER_RADIUS = 1.2;
+const PROJECTILE_RENDER_RADII = {
+  gun: SHOTGUN_PELLET_RENDER_RADIUS * 2,
+  shotgun: SHOTGUN_PELLET_RENDER_RADIUS,
+} satisfies Record<ProjectileRenderSnapshot["weaponKind"], number>;
+const WEAPON_RANGE_ALPHA = 0.2;
+const WEAPON_RANGE_LINE_WIDTH = 2;
 const HEALTH_BAR_X = 10;
 const HEALTH_BAR_Y = 10;
 const HEALTH_BAR_WIDTH = 84;
@@ -213,6 +227,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
       context.translate(-view.x, -view.y);
       this.drawWorldGround(context, theme, view);
       if (snapshot) {
+        this.drawWeaponRange(snapshot);
         this.drawBossActions(snapshot.enemies);
         this.drawEnemies(snapshot.enemies);
         this.drawKnifeSweep(snapshot);
@@ -240,7 +255,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
     if (!snapshot) return;
 
     this.drawEnemyCues(snapshot, view);
-    this.drawBossActionLabels(snapshot.enemies, view);
+    this.drawBossActionLabels(snapshot, view);
     this.drawBossEntryAnnouncement(snapshot, view);
     if (snapshot.joystick) {
       this.drawJoystick(snapshot.joystick);
@@ -563,12 +578,22 @@ export class CanvasGameRenderer implements GamePresentationPort {
   }
 
   private drawBossActionLabels(
-    enemies: readonly EnemyRenderSnapshot[],
+    snapshot: GameRenderSnapshot,
     view: Bounds,
   ): void {
     const context = this.context;
     if (!context || !this.theme) return;
-    for (const enemy of enemies) {
+    const labelScale = Math.max(1, 1 / (this.layout?.fit.scale ?? 1));
+    const labelWidth = Math.min(
+      view.width - 2 * BOSS_LABEL_VIEW_INSET,
+      BOSS_LABEL_WIDTH * labelScale,
+    );
+    const labelHeight = BOSS_LABEL_HEIGHT * labelScale;
+    const topOffset = BOSS_LABEL_TOP_OFFSET * labelScale;
+    const halfWidth = labelWidth / 2;
+    const xInset = halfWidth + BOSS_LABEL_VIEW_INSET;
+    const { joystick } = snapshot;
+    for (const enemy of snapshot.enemies) {
       const action = enemy.bossAction;
       if (enemy.phase !== "active" || !action) continue;
       const label =
@@ -583,15 +608,45 @@ export class CanvasGameRenderer implements GamePresentationPort {
           ? `${label} ${remaining.toFixed(1)}s`
           : label;
       const projected = worldToView(enemy, view);
-      const x = Math.max(74, Math.min(view.width - 74, projected.x));
-      const y = Math.max(
-        72,
-        Math.min(view.height - 18, projected.y - enemy.collisionRadius - 20),
+      let x = Math.max(xInset, Math.min(view.width - xInset, projected.x));
+      let y = Math.max(
+        BOSS_LABEL_MIN_Y,
+        Math.min(
+          view.height - labelHeight,
+          projected.y - enemy.collisionRadius - 20,
+        ),
       );
+      if (joystick) {
+        const clearanceRadius =
+          joystick.baseRadius + BOSS_LABEL_JOYSTICK_GAP * labelScale;
+        if (
+          doesCircleIntersectBounds(
+            { x: joystick.centerX, y: joystick.centerY },
+            clearanceRadius,
+            {
+              x: x - halfWidth,
+              y: y - topOffset,
+              width: labelWidth,
+              height: labelHeight,
+            },
+          )
+        ) {
+          const aboveJoystick =
+            joystick.centerY - clearanceRadius - labelHeight + topOffset;
+          if (aboveJoystick >= BOSS_LABEL_MIN_Y) {
+            y = aboveJoystick;
+          } else {
+            x = Math.min(
+              view.width - xInset,
+              joystick.centerX + clearanceRadius + halfWidth,
+            );
+          }
+        }
+      }
       context.fillStyle = this.theme.colors.background;
-      context.fillRect(x - 72, y - 2, 144, 18);
+      context.fillRect(x - halfWidth, y - topOffset, labelWidth, labelHeight);
       context.fillStyle = this.theme.colors.effect;
-      context.font = "700 12px sans-serif";
+      context.font = `700 ${BOSS_LABEL_FONT_SIZE * labelScale}px sans-serif`;
       context.textAlign = "center";
       context.textBaseline = "top";
       context.fillText(text, x, y);
@@ -667,7 +722,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
       this.context.arc(
         projectile.x,
         projectile.y,
-        projectile.collisionRadius,
+        PROJECTILE_RENDER_RADII[projectile.weaponKind],
         0,
         Math.PI * 2,
       );
@@ -694,6 +749,21 @@ export class CanvasGameRenderer implements GamePresentationPort {
     );
     this.context.closePath();
     this.context.stroke();
+  }
+
+  private drawWeaponRange(snapshot: GameRenderSnapshot): void {
+    const { weaponReachUnits, playerX, playerY } = snapshot;
+    const context = this.context;
+    if (weaponReachUnits === undefined || !context || !this.theme) return;
+
+    context.save();
+    context.globalAlpha = WEAPON_RANGE_ALPHA;
+    context.strokeStyle = this.theme.colors.effect;
+    context.lineWidth = WEAPON_RANGE_LINE_WIDTH;
+    context.beginPath();
+    context.arc(playerX, playerY, weaponReachUnits, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
   }
 
   private drawKnifeFacing(snapshot: GameRenderSnapshot): void {

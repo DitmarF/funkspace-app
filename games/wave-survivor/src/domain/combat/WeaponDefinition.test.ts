@@ -13,10 +13,10 @@ describe("WS-R2 weapon definitions", () => {
       kind: "gun",
       damage: 1,
       recoverySeconds: 1.5,
-      reachUnits: 800,
+      reachUnits: 134.4,
       projectileSpeedUnitsPerSecond: 320,
       projectileCollisionRadius: 4,
-      projectileTravelUnits: 800,
+      projectileTravelUnits: 134.4,
       magazineCapacity: 10,
       reloadSeconds: 2,
     });
@@ -32,19 +32,19 @@ describe("WS-R2 weapon definitions", () => {
     });
   });
 
-  it("defines the shotgun with three rays spanning 24 degrees", () => {
+  it("defines the shotgun with six rays spanning 45 degrees", () => {
     expect(SHOTGUN_DEFINITION).toEqual({
       kind: "shotgun",
       damage: 1,
       recoverySeconds: 1.5,
-      reachUnits: 160,
+      reachUnits: 67.2,
       projectileSpeedUnitsPerSecond: 320,
       projectileCollisionRadius: 4,
-      projectileTravelUnits: 160,
+      projectileTravelUnits: 67.2,
       magazineCapacity: 2,
       reloadSeconds: 2.5,
-      pelletCount: 3,
-      pelletSpreadDegrees: 24,
+      pelletCount: 6,
+      pelletSpreadDegrees: 45,
     });
   });
 });
@@ -56,7 +56,7 @@ describe("createWeaponDefinition", () => {
     input.reachUnits = 200;
 
     expect(Object.isFrozen(weapon)).toBe(true);
-    expect(weapon.reachUnits).toBe(800);
+    expect(weapon.reachUnits).toBe(GUN_DEFINITION.reachUnits);
   });
 
   it.each([

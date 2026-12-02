@@ -125,15 +125,7 @@ export class BrowserVirtualJoystickInput implements MovementInputPort {
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
     const { surface, layout } = this;
-    if (
-      !surface ||
-      !layout ||
-      this.gesture ||
-      !event.isPrimary ||
-      event.button !== 0
-    ) {
-      return;
-    }
+    if (!surface || !layout || this.gesture || event.button !== 0) return;
 
     const { clientX, clientY } = event;
     const rect = surface.getBoundingClientRect();

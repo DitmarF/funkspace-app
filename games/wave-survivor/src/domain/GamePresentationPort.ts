@@ -1,6 +1,7 @@
 import type { GameTheme } from "../GameTheme.js";
 import type { LogicalViewSize } from "./arena/WorldView.js";
 import type { KnifeSweepSector } from "./combat/KnifeSweep.js";
+import type { FirearmDefinition } from "./combat/WeaponDefinition.js";
 import type { EnemyPhase } from "./enemies/EnemyState.js";
 import type { BossActionTelegraph } from "./enemies/ChargerBoss.js";
 import type { LogicalPosition } from "./geometry/LogicalPosition.js";
@@ -26,7 +27,7 @@ export interface ProjectileRenderSnapshot {
   readonly id: number;
   readonly x: number;
   readonly y: number;
-  readonly collisionRadius: number;
+  readonly weaponKind: FirearmDefinition["kind"];
 }
 
 /** Virtual-joystick geometry in logical screen units, independent of the camera. */
@@ -56,6 +57,8 @@ export interface GameRenderSnapshot {
   readonly lastNormalEnemyId?: number;
   readonly enemies: readonly EnemyRenderSnapshot[];
   readonly projectiles: readonly ProjectileRenderSnapshot[];
+  /** Selected weapon center-to-center reach during play and pause. */
+  readonly weaponReachUnits?: number;
   readonly knifeFacing?: Readonly<LogicalPosition>;
   readonly knifeSweep?: KnifeSweepSector;
   readonly joystick: JoystickRenderSnapshot | null;

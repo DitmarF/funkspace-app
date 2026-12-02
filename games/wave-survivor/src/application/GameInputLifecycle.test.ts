@@ -48,6 +48,16 @@ class FakeVisibilityDocument extends FakeEventTarget {
   hidden = false;
 }
 
+class FakeGameScope extends FakeEventTarget {
+  constructor(private readonly descendants: readonly object[]) {
+    super();
+  }
+
+  contains(target: object): boolean {
+    return this.descendants.includes(target);
+  }
+}
+
 class FakeGameCanvas extends FakeEventTarget {
   readonly capturedPointerIds = new Set<number>();
   readonly style = { touchAction: "" };
@@ -117,13 +127,21 @@ function createPointerEvent(
   } as unknown as PointerEvent;
 }
 
-function createHarness() {
+function createHarness(withKeyboardScope = false) {
   const surface = new FakeGameCanvas();
   const windowTarget = new FakeEventTarget();
   const documentTarget = new FakeVisibilityDocument();
+  const actionButton = { nodeType: 1 };
+  const keyboardScope = withKeyboardScope
+    ? new FakeGameScope([surface, actionButton])
+    : undefined;
+  const keyboardScopeElement = keyboardScope as unknown as
+    | HTMLElement
+    | undefined;
   const keyboard = new BrowserKeyboardInput(
     surface as unknown as HTMLCanvasElement,
     null,
+    keyboardScopeElement,
   );
   const joystick = new BrowserVirtualJoystickInput(
     surface as unknown as HTMLCanvasElement,
@@ -143,6 +161,7 @@ function createHarness() {
     composite,
     windowTarget as unknown as Window,
     documentTarget as unknown as Document,
+    keyboardScopeElement,
   );
   const snapshots: GameRenderSnapshot[] = [];
   const presentation: GamePresentationPort = {
@@ -167,7 +186,7 @@ function createHarness() {
   const controller = new GameControllerImpl(session, loop);
 
   const activateKeyboard = () => {
-    surface.emit("keydown", createKeyboardEvent("KeyD"));
+    (keyboardScope ?? surface).emit("keydown", createKeyboardEvent("KeyD"));
   };
   const activateJoystick = () => {
     surface.emit("pointerdown", createPointerEvent("down"));
@@ -179,12 +198,14 @@ function createHarness() {
   };
 
   return {
+    actionButton,
     activateJoystick,
     activateKeyboard,
     controller,
     documentTarget,
     input,
     joystick,
+    keyboardScope,
     loop,
     presentation,
     renderPlayerX,
@@ -196,6 +217,38 @@ function createHarness() {
 }
 
 describe("game input lifecycle integration", () => {
+  it("retains held movement through action focus and clears pending actions on scope exit", () => {
+    const harness = createHarness(true);
+    const scope = harness.keyboardScope!;
+    harness.controller.start();
+    harness.activateKeyboard();
+    const generation = harness.input.readActionInputGeneration();
+
+    scope.emit("focusout", { relatedTarget: harness.actionButton });
+    expect(harness.input.readActionInputGeneration()).toBe(generation);
+    harness.session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(harness.renderPlayerX()).toBe(182);
+    scope.emit("keyup", createKeyboardEvent("KeyD"));
+    harness.session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(harness.renderPlayerX()).toBe(182);
+
+    harness.activateJoystick();
+    scope.emit("keydown", createKeyboardEvent("KeyW"));
+    expect(harness.input.readMovementIntent().y).toBeLessThan(0);
+    expect(harness.controller.selectWeapon("knife")).toBe(true);
+    expect(harness.controller.requestDash()).toBe(true);
+    scope.emit("focusout", { relatedTarget: { nodeType: 1 } });
+
+    expect(harness.input.readMovementIntent()).toEqual({ x: 1, y: 0 });
+    expect(harness.joystick.readPresentationSnapshot()?.active).toBe(true);
+    harness.session.fixedUpdate(FIXED_SIMULATION_STEP_SECONDS);
+    expect(harness.state.selectedWeapon).toBe("gun");
+    expect(harness.state.activeDash).toBeNull();
+
+    harness.controller.destroy();
+    expect(scope.listenerCount("focusout")).toBe(0);
+  });
+
   it("requires a fresh key press after replay despite held-key repeat events", () => {
     const harness = createHarness();
     harness.controller.start();

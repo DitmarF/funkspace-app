@@ -6,6 +6,8 @@ import type { GameStatusSnapshot } from "./GameStatusSnapshot.js";
 export interface GameMountOptions {
   readonly canvas: HTMLCanvasElement;
   readonly viewport: HTMLElement;
+  /** Scope containing the canvas and any gameplay buttons that share its keyboard focus. */
+  readonly keyboardScope?: HTMLElement;
   readonly theme: GameTheme;
   readonly onStatusChange?: (snapshot: GameStatusSnapshot) => void;
   readonly onEvent?: (event: GameEvent) => void;

@@ -62,6 +62,7 @@ describe("createProjectileState", () => {
   it("captures launch data independently of the caller", () => {
     const origin = { x: 10, y: 20 };
     const launch = {
+      kind: "gun" as ProjectileState["weaponKind"],
       damage: 2,
       projectileCollisionRadius: 3,
       projectileSpeedUnitsPerSecond: 50,
@@ -74,6 +75,7 @@ describe("createProjectileState", () => {
       launch,
     );
     origin.x = 50;
+    launch.kind = "shotgun";
     launch.damage = 10;
     launch.projectileCollisionRadius = 11;
     launch.projectileSpeedUnitsPerSecond = 500;
@@ -81,6 +83,7 @@ describe("createProjectileState", () => {
 
     expect(Object.isFrozen(projectile.origin)).toBe(true);
     expect(projectile).toMatchObject({
+      weaponKind: "gun",
       origin: { x: 10, y: 20 },
       position: { x: 10, y: 20 },
       damage: 2,
@@ -121,7 +124,7 @@ describe("projectile validity and cleanup", () => {
     { damage: 0 },
     { speedUnitsPerSecond: 0 },
     { travelUnits: Number.NaN },
-    { distanceTravelledUnits: 801 },
+    { distanceTravelledUnits: validProjectile.travelUnits + 1 },
   ] satisfies Partial<ProjectileState>[])(
     "rejects invalid projectile state %#",
     (invalidFields) => {
