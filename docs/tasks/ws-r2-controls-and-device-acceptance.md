@@ -2,24 +2,23 @@
 
 - **Branch:** `feature/wave-survivor`.
 - **Base revision:** `606a1ee89da5379daa9f98a83a88694d29521f67` (WS-R2.6).
-- **Status:** Automated checks passed for the compact control overlay on 2026-12-03.
-  Dimi accepted the weapon tuning on 2026-12-02 and the compact
-  control placement for this prototype on 2026-12-03. Full keyboard
-  and physical-phone acceptance is pending.
+- **Acceptance revision:** `49265b6`.
+- **Status:** WS-R2 closed on 2026-12-03. The final automated checks
+  passed, and Dimi reported a successful browser and mobile playtest.
 - **Related:** [Delivery plan](../features/wave-survivor-delivery-plan.md#ws-r2-implement-weapons-dash-and-combined-controls)
   and [WS-R1.5 closure](ws-r1.5-camera-and-device-validation.md).
 
 ## Implementation evidence
 
-| Task | Implementation on the feature line                                                |
-| ---- | --------------------------------------------------------------------------------- |
-| R2.1 | `6d00125` defines weapon reach and captures bounded projectile travel.            |
-| R2.2 | `e1aeb6c` adds independent magazine and reload transitions and gun status.        |
-| R2.3 | `38903fc` adds instantaneous knife damage and a matching visible sector.          |
-| R2.4 | `53d4d7d` adds the deterministic three-pellet volley and shotgun magazine.        |
-| R2.5 | `a0f9e18` exposes weapon selection and preserves paid recovery and reloads.       |
-| R2.6 | `606a1ee` adds Dash, bounded movement, recharge, and landing vulnerability.       |
-| R2.7 | Working diff adds the standalone combined controls and input regression coverage. |
+| Task | Implementation on the feature line                                                        |
+| ---- | ----------------------------------------------------------------------------------------- |
+| R2.1 | `6d00125` defines weapon reach and captures bounded projectile travel.                    |
+| R2.2 | `e1aeb6c` adds independent magazine and reload transitions and gun status.                |
+| R2.3 | `38903fc` adds instantaneous knife damage and a matching visible sector.                  |
+| R2.4 | `53d4d7d` adds the deterministic pellet volley and shotgun magazine.                      |
+| R2.5 | `a0f9e18` exposes weapon selection and preserves paid recovery and reloads.               |
+| R2.6 | `606a1ee` adds Dash, bounded movement, recharge, and landing vulnerability.               |
+| R2.7 | `283b10c` adds combined controls and playtest tuning. `49265b6` adds the compact overlay. |
 
 The Canvas and action buttons share a movement-focus scope. The first
 eligible joystick contact owns the stick until that pointer releases or
@@ -281,13 +280,41 @@ The source diff SHA-256 against `283b10c` is
 The rebuilt demo uses `assets/index-5UbZBvpt.js`. Logs and screenshots are
 in `ws-r2-ui-stack-2026-12-03.hjqsVz` in the local artifacts directory.
 
+## Final verification
+
+The review matched R2.1–R2.7 to the feature-branch commits above. The
+standalone encounter supports all three weapons and Dash together.
+The tests cover deterministic acquisition and projectile travel,
+independent reloads and shared recovery, the knife sweep and shotgun fan,
+Dash immunity and landing, and the touch and keyboard lifecycle.
+
+The final checks ran on `49265b6` on 2026-12-03. Its source diff matches
+the compact overlay's production evidence above.
+
+| Check                    | Command                                                                                                                                                                                                                                                         | Result                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Game typecheck           | `pnpm -F @funkspace/wave-survivor typecheck`                                                                                                                                                                                                                    | Passed                   |
+| Game tests               | `pnpm -F @funkspace/wave-survivor test`                                                                                                                                                                                                                         | 1,161 passed in 74 files |
+| Scoped ESLint            | `pnpm exec eslint --config frontend/eslint.config.mjs games/wave-survivor/src games/wave-survivor/test-fixtures/chargerFightMovement.ts games/wave-survivor/demo/main.js e2e/wave-survivor/demo.spec.ts frontend/features/games/GameLoader.ts --max-warnings=0` | Passed                   |
+| Package and demo builds  | `pnpm -F @funkspace/wave-survivor build` and `pnpm -F @funkspace/wave-survivor demo:build`                                                                                                                                                                      | Both passed              |
+| Standalone browser suite | `pnpm exec playwright test --config playwright.ci.range-local.config.ts` with `FS_CI_SUITE=demo`, `PLAYWRIGHT_BROWSERS_PATH=0` and a fresh absolute `FS_CI_PHASE_OUTPUT`                                                                                        | 33 passed                |
+| Frontend typecheck       | `pnpm typecheck:validation`                                                                                                                                                                                                                                     | Passed                   |
+| Frontend game tests      | `pnpm exec vitest run --no-cache --coverage.enabled=false frontend/features/games`                                                                                                                                                                              | 10 passed                |
+
+The temporary Playwright config extends the CI launcher and uses a separate
+loopback port so the preview can stay running. The config and logs are in
+`ws-r2-close-2026-12-03.X85TpT` in the local artifacts directory.
+
 ## Physical playtest
 
 On 2026-12-02, Dimi reported that the latest weapon tuning worked fine and
 asked to keep it for now. On 2026-12-03, he reported that the compact
 control layout was much better and agreed to revisit it after the graphics
-are added.
-The full device sequence below remains pending.
+are added. He then reported that manual play in a browser and on a mobile
+device worked well. This is his overall playtest result. Automated keyboard
+and multi-touch coverage is recorded separately.
+
+### Repeatable playtest sequence
 
 Serve the production demo on the development Mac
 with `pnpm -F @funkspace/wave-survivor demo:build`, then use
@@ -308,11 +335,11 @@ In the first normal encounter, fire the gun from a distance, close for a knife
 sweep, and switch to shotgun. Empty a firearm, switch away during reload,
 and return to it. Check the three range rings while moving and observe that
 firearms wait until an enemy center reaches the ring. Clear four waves,
-choose an upgrade after each, and reach
-the charger. Check that the wind-up label and marked lane remain readable
+choose an upgrade after each, and reach the charger. Check that the
+wind-up label and marked lane remain readable
 near the joystick. Steer across the marked path, try Dash again after
 recharge, and observe whether contact occurs during the burst or after
 landing. Replay starts with the gun, full magazines, and Dash ready.
 
-WS-R2 remains open until Dimi records keyboard and physical-phone results.
-Gate R-A follows WS-R3.
+The next checkpoint is Gate R-A after WS-R3. The control artwork review
+follows integration of the weapon graphics.

@@ -131,11 +131,11 @@ The [R1.5 task record](../tasks/ws-r1.5-camera-and-device-validation.md) records
 | R2.6 | Implement movement-direction Dash, stationary fallback, distance, recharge, explicit immunity and landing vulnerability. Define melee interruption.                 | Failed activations do not consume recharge; edge/path checks, pause, repeated input and reset/teardown work; no hit/refund exploit from cancellation. |
 | R2.7 | Integrate fixed joystick, three selectors, Dash and scoped keyboard actions in the standalone demo. Add ammo, reload and recharge feedback through discrete status. | Both touch orders work; movement survives an action-button press; focus, pointer cancellation and visibility loss clear stale input.                  |
 
-R2.2–R2.4 can proceed independently after R2.1. The standalone keyboard mapping is WASD/arrows, 1/2/3 for Knife/Gun/Shotgun, and Space for Dash with the Canvas focused. The [WS-R2 execution record](../tasks/ws-r2-controls-and-device-acceptance.md) tracks the implementation, automated evidence, and pending keyboard and physical-phone acceptance.
+R2.2–R2.4 can proceed independently after R2.1. The standalone keyboard mapping is WASD/arrows, 1/2/3 for Knife/Gun/Shotgun, and Space for Dash with the Canvas focused. The [WS-R2 execution record](../tasks/ws-r2-controls-and-device-acceptance.md) tracks the implementation, automated evidence, and Dimi's browser and mobile playtest result.
 
 **Protected:** deterministic simulation, contact immunity, no per-frame React state and reusable lifecycle handling.
 
-**Exit:** a single encounter is playable with all three weapons and Dash. Enemy projectiles are added only when an R5 enemy/boss actually needs them.
+**Exit:** WS-R2 closed on 2026-12-03. The standalone encounter is playable with all three weapons and Dash. Gate R-A follows WS-R3. Enemy projectiles are added only when an R5 enemy/boss actually needs them.
 
 ## WS-R3 Add direct XP and retained character development
 
