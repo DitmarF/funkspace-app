@@ -9,11 +9,14 @@
     <title>Wave Survivor — Standalone Demo</title>
     <style>
       :root {
-        --landscape-frame-width: min(calc(100% - 2rem), 1920px);
         --playfield-side-inset: max(
           1rem,
           env(safe-area-inset-left),
           env(safe-area-inset-right)
+        );
+        --landscape-frame-width: min(
+          calc(100% - 2 * var(--playfield-side-inset)),
+          1920px
         );
         color-scheme: dark light;
         font-family: system-ui, sans-serif;
@@ -97,62 +100,83 @@
       }
 
       .game-input-scope {
-        --action-width: min(42vw, clamp(6.25rem, 28vw, 8rem));
-        --action-gap: clamp(0.5rem, 2vw, 0.875rem);
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) var(--action-width);
-        column-gap: var(--action-gap);
-        align-items: center;
-        width: min(
-          calc(100% - 2 * var(--playfield-side-inset)),
-          calc(
-            min(max(10rem, 56.25vh - 7.875rem), 33.75rem) +
-              var(--action-width) + var(--action-gap)
-          )
+        --minimum-playfield-height: max(256px, 12.75rem);
+        --portrait-height: clamp(
+          var(--minimum-playfield-height),
+          100vh - 13rem,
+          960px
+        );
+        --portrait-height: clamp(
+          var(--minimum-playfield-height),
+          100dvh - 13rem,
+          960px
         );
         width: min(
           calc(100% - 2 * var(--playfield-side-inset)),
-          calc(
-            min(max(10rem, 56.25dvh - 7.875rem), 33.75rem) +
-              var(--action-width) + var(--action-gap)
-          )
+          33.75rem,
+          max(18rem, var(--portrait-height) * 9 / 16)
         );
       }
 
       .game-frame {
         position: relative;
-        min-width: 0;
+        container-type: size;
         overflow: hidden;
         width: 100%;
         aspect-ratio: 9 / 16;
+        max-height: var(--portrait-height);
       }
 
       @media (orientation: landscape) {
         .game-input-scope {
-          --action-width: min(42vw, clamp(9rem, 26vw, 11rem));
-          width: min(
-            calc(100% - 2 * var(--playfield-side-inset)),
-            calc(1920px + var(--action-width) + var(--action-gap))
-          );
+          width: var(--landscape-frame-width);
         }
 
         .game-frame {
-          height: clamp(12rem, 100vh - 11rem, 1080px);
-          height: clamp(12rem, 100dvh - 11rem, 1080px);
+          height: clamp(var(--minimum-playfield-height), 100vh - 11rem, 1080px);
+          height: clamp(
+            var(--minimum-playfield-height),
+            100dvh - 11rem,
+            1080px
+          );
           aspect-ratio: auto;
+          max-height: none;
         }
       }
 
       .game-actions {
+        --action-inset: 10px;
+        --action-gap: clamp(4px, 1.25vmin, 8px);
+        --fit-width: min(100cqw, 100cqh * 16 / 9);
+        --fit-height: min(100cqh, 100cqw * 16 / 9);
+        /* Reserve the joystick's 124px footprint and an 8px gap. */
+        --stick-clearance: 132px;
+        position: absolute;
+        inset-inline-end: calc(
+          (100% - var(--fit-width)) / 2 + var(--action-inset)
+        );
+        inset-block-end: calc(
+          (100% - var(--fit-height)) / 2 + var(--action-inset)
+        );
         display: grid;
-        align-self: end;
-        min-width: 0;
-        gap: clamp(4px, 1.25vmin, 0.5rem);
-        text-align: center;
+        justify-items: end;
+        width: clamp(max(112px, 5.5rem), var(--fit-width) * 0.38, 9.5rem);
+        max-width: max(
+          44px,
+          var(--fit-width) - var(--stick-clearance) - var(--action-inset)
+        );
+        gap: var(--action-gap);
+        pointer-events: none;
       }
 
       .game-actions[inert] {
         visibility: hidden;
+      }
+
+      .game-weapon-controls {
+        display: grid;
+        width: min(100%, clamp(4rem, var(--fit-width) * 0.2, 5rem));
+        gap: inherit;
       }
 
       .weapon-selectors {
@@ -161,24 +185,27 @@
       }
 
       .game-action {
+        position: relative;
         display: grid;
         box-sizing: border-box;
         min-width: 0;
-        min-height: max(44px, 1.8rem);
-        padding: 0.25em 0.3em;
+        min-height: max(44px, 2rem);
+        padding: 0.75em 0.08em 0.5em;
         place-items: center;
         overflow-wrap: anywhere;
-        font-size: 0.875rem;
+        background: color-mix(in srgb, Canvas 85%, transparent);
+        font-size: clamp(0.625rem, 3.8cqi, 0.875rem);
         line-height: 1.15;
+        pointer-events: auto;
         touch-action: none;
-      }
-
-      .weapon-selector {
-        grid-template-columns: 1em minmax(0, 1fr);
       }
 
       .weapon-selector::before {
         content: "✓" / "";
+        position: absolute;
+        inset-block-start: 0.2em;
+        inset-inline-start: 0.4em;
+        font-size: 0.8em;
         visibility: hidden;
       }
 
@@ -192,8 +219,15 @@
       }
 
       #game-dash {
+        width: 100%;
+        min-height: max(48px, 2.65rem);
+        place-content: center;
+        gap: 0.125em;
+        padding: 0.2em 0.35em;
         border-width: 3px;
+        background: Canvas;
         font-size: 1rem;
+        text-align: center;
       }
 
       #game-dash[aria-disabled="true"] {
@@ -201,8 +235,29 @@
         cursor: default;
       }
 
+      .game-action-feedback {
+        font-size: 0.75rem;
+        font-weight: 500;
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #game-ammo {
+        justify-self: end;
+        box-sizing: border-box;
+        max-width: 100%;
+        padding: 0.25em 0.45em;
+        border-radius: 0.25rem;
+        background: Canvas;
+        text-align: end;
+        font-variant-numeric: tabular-nums;
+      }
+
       @media (forced-colors: active) {
-        .game-action {
+        .game-action,
+        #game-dash,
+        #game-ammo {
           forced-color-adjust: none;
           border-color: ButtonText;
           background: ButtonFace;
@@ -213,77 +268,6 @@
           border-color: Highlight;
           background: Highlight;
           color: HighlightText;
-        }
-      }
-
-      .game-weapon-feedback {
-        min-block-size: 2lh;
-      }
-
-      .game-action-feedback {
-        font-size: 0.875rem;
-        line-height: 1.15;
-        overflow-wrap: anywhere;
-        font-variant-numeric: tabular-nums;
-      }
-
-      #game-reload-state {
-        display: block;
-      }
-
-      @media (orientation: landscape) and (max-height: 30rem) {
-        .weapon-selectors {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .weapon-selector[data-weapon="shotgun"] {
-          grid-column: 1 / -1;
-        }
-
-        .game-weapon-feedback {
-          min-block-size: 1lh;
-        }
-
-        #game-reload-state {
-          display: inline;
-        }
-      }
-
-      @media (orientation: landscape) and (min-width: 56rem) {
-        .game-input-scope {
-          --action-width: 8rem;
-          --action-gap: 10px;
-          --max-fit-height: calc(
-            (
-                100vw - 2 * var(--playfield-side-inset) - 2 *
-                  var(--action-width) - 2 * var(--action-gap)
-              ) *
-              9 / 16
-          );
-          --fit-height: min(
-            clamp(12rem, 100vh - 11rem, 1080px),
-            var(--max-fit-height)
-          );
-          --fit-height: min(
-            clamp(12rem, 100dvh - 11rem, 1080px),
-            var(--max-fit-height)
-          );
-          position: relative;
-          grid-template-columns: minmax(0, 1fr);
-          width: var(--landscape-frame-width);
-        }
-
-        .game-frame {
-          height: var(--fit-height);
-        }
-
-        .game-actions {
-          position: absolute;
-          inset-block-end: 0;
-          inset-inline-start: calc(
-            50% + min(50%, var(--fit-height) * 8 / 9) + var(--action-gap)
-          );
-          width: var(--action-width);
         }
       }
 
@@ -459,58 +443,66 @@
             >
               Your browser does not support the canvas element.
             </canvas>
-          </div>
-          <div
-            id="game-actions"
-            class="game-actions"
-            role="group"
-            aria-label="Combat controls"
-            inert
-          >
-            <div class="weapon-selectors">
-              <button
-                type="button"
-                class="game-action weapon-selector"
-                data-weapon="knife"
-                aria-pressed="false"
-                aria-keyshortcuts="1"
-              >
-                Knife
-              </button>
-              <button
-                type="button"
-                class="game-action weapon-selector"
-                data-weapon="gun"
-                aria-pressed="true"
-                aria-keyshortcuts="2"
-              >
-                Gun
-              </button>
-              <button
-                type="button"
-                class="game-action weapon-selector"
-                data-weapon="shotgun"
-                aria-pressed="false"
-                aria-keyshortcuts="3"
-              >
-                Shotgun
-              </button>
-            </div>
-            <div class="game-weapon-feedback game-action-feedback">
-              <div id="game-ammo" role="group" aria-label="Ammunition">
-                <span id="game-ammo-count">10 / 10</span>
-                <span id="game-reload-state" hidden>Reloading</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              id="game-dash"
-              class="game-action"
-              aria-describedby="game-dash-state"
+            <div
+              id="game-actions"
+              class="game-actions"
+              role="group"
+              aria-label="Combat controls"
+              inert
             >
-              Dash
-            </button>
-            <p id="game-dash-state" class="game-action-feedback">Ready</p>
+              <div id="game-weapon-controls" class="game-weapon-controls">
+                <div
+                  id="game-ammo"
+                  class="game-action-feedback"
+                  role="group"
+                  aria-label="Ammunition"
+                >
+                  <span id="game-ammo-count">10 / 10</span>
+                  <span id="game-reload-state" hidden>Reloading</span>
+                </div>
+                <div class="weapon-selectors">
+                  <button
+                    type="button"
+                    class="game-action weapon-selector"
+                    data-weapon="knife"
+                    aria-pressed="false"
+                    aria-keyshortcuts="1"
+                  >
+                    Knife
+                  </button>
+                  <button
+                    type="button"
+                    class="game-action weapon-selector"
+                    data-weapon="gun"
+                    aria-pressed="true"
+                    aria-keyshortcuts="2"
+                  >
+                    Gun
+                  </button>
+                  <button
+                    type="button"
+                    class="game-action weapon-selector"
+                    data-weapon="shotgun"
+                    aria-pressed="false"
+                    aria-keyshortcuts="3"
+                  >
+                    <span>Shot<wbr />gun</span>
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                id="game-dash"
+                class="game-action"
+                aria-label="Dash"
+                aria-describedby="game-dash-state"
+              >
+                <span>Dash</span>
+                <span id="game-dash-state" class="game-action-feedback"
+                  >Ready</span
+                >
+              </button>
+            </div>
           </div>
         </div>
         <section

@@ -216,6 +216,8 @@ The matrix commits to roles and reuse, not finished monster names/designs. Boss 
 
 R6.1 may begin while R3 is being tested. The asset-loading proof follows Gate R-A and can overlap R4; its small Next harness does not require the finished R7 routes. Final roster production follows R5 behavior decisions.
 
+Once weapon graphics are integrated, review the [current control layout](../tasks/ws-r2-controls-and-device-acceptance.md#compact-right-edge-stack) with the actual art in the standalone phone playtest.
+
 ### Asset inventory
 
 | Asset group         | Required initial scope                                                                                                              | Expansion boundary                                                  |

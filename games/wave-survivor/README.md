@@ -22,10 +22,11 @@ Select **Start game**. Move with WASD or the arrow keys and select **1** Knife,
 **2** Gun, or **3** Shotgun. Press **Space** with the Canvas focused to Dash.
 Tab to the action buttons and use Enter or Space for the focused button.
 
-On a phone, keep one thumb on the lower-left joystick and use the right-side
-buttons with the other thumb. Either thumb can touch first. The selected
-button shows a checkmark and pressed state. Firearms show rounds and reload
-state, and Dash shows Ready or Recharging.
+On a phone, keep one thumb on the lower-left joystick and use the lower-right
+playfield overlay with the other thumb. Knife, Gun and Shotgun stack along
+the right edge above the wider Dash button. Either thumb can touch first.
+The selected button shows a checkmark and pressed state. Firearm ammo and
+reload status appear above the weapon stack, and Dash shows Ready or Recharging.
 
 Attacks are automatic. A faint ring around the player shows the selected
 weapon's targeting reach throughout play. The ring changes size when you
@@ -503,6 +504,11 @@ The optional `keyboardScope` contains the Canvas and gameplay buttons. Held
 movement and key releases follow focus within it. Leaving the scope clears
 held keys and queued actions. The default scope is the Canvas. The host owns
 the native action buttons and shortcuts.
+
+When the buttons overlay the playfield, the host can supply one element or
+separate control regions as `controlOverlay`. The renderer measures them when
+the viewport or controls resize so charger labels and entry chevrons can
+clear the occupied areas.
 
 `selectWeapon(kind)` accepts the public `WeaponKind` values `"gun"`, `"knife"`,
 and `"shotgun"`. It returns whether the request was accepted. The last valid

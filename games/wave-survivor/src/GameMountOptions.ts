@@ -8,6 +8,8 @@ export interface GameMountOptions {
   readonly viewport: HTMLElement;
   /** Scope containing the canvas and any gameplay buttons that share its keyboard focus. */
   readonly keyboardScope?: HTMLElement;
+  /** Gameplay controls positioned over the fitted canvas. */
+  readonly controlOverlay?: HTMLElement | readonly HTMLElement[];
   readonly theme: GameTheme;
   readonly onStatusChange?: (snapshot: GameStatusSnapshot) => void;
   readonly onEvent?: (event: GameEvent) => void;

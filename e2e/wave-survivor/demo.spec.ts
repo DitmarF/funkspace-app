@@ -1026,7 +1026,7 @@ for (const profile of [
   { width: 390, height: 844 },
   { width: 390, height: 600, enlarged: true },
 ]) {
-  test(`keeps the right controls reachable at ${profile.width}×${profile.height}${profile.enlarged ? " with 200% root text" : ""}`, async ({
+  test(`keeps the bottom-right controls reachable at ${profile.width}×${profile.height}${profile.enlarged ? " with 200% root text" : ""}`, async ({
     page,
   }, testInfo) => {
     await page.emulateMedia({
@@ -1053,31 +1053,63 @@ for (const profile of [
     const initial = await readButtons();
     expect(initial).toHaveLength(4);
     const { fitted } = await readRuntimeSurface(page);
-    for (const [index, control] of initial.entries()) {
+    const [knife, gun, shotgun, dash] = initial;
+    expect(knife.bottom).toBeLessThan(gun.top);
+    expect(gun.bottom).toBeLessThan(shotgun.top);
+    expect(shotgun.bottom).toBeLessThan(dash.top);
+    for (const weapon of [knife, shotgun]) {
+      expect(weapon.left).toBeCloseTo(gun.left, 1);
+      expect(weapon.right).toBeCloseTo(gun.right, 1);
+    }
+    expect(dash.right).toBeCloseTo(gun.right, 1);
+    expect(dash.width).toBeGreaterThan(gun.width);
+    if (!profile.enlarged) expect(dash.width).toBeLessThanOrEqual(152);
+    expect(fitted.x + fitted.width - dash.right).toBeCloseTo(10, 0);
+    expect(fitted.y + fitted.height - dash.bottom).toBeCloseTo(10, 0);
+
+    const { point, radius } = await joystickTouch(page, 1);
+    for (const control of initial) {
       expect(control.width).toBeGreaterThanOrEqual(44);
       expect(control.height).toBeGreaterThanOrEqual(44);
-      expect(control.x).toBeGreaterThanOrEqual(fitted.x + fitted.width - 1);
-      expect(control.right).toBeLessThanOrEqual(profile.width + 1);
-      expect(control.top).toBeGreaterThanOrEqual(-1);
-      expect(control.bottom).toBeLessThanOrEqual(profile.height + 1);
-      for (const other of initial.slice(0, index)) {
-        expect(
-          control.left >= other.right ||
-            control.right <= other.left ||
-            control.top >= other.bottom ||
-            control.bottom <= other.top,
-        ).toBe(true);
-      }
+      expect(control.left).toBeGreaterThanOrEqual(Math.max(0, fitted.x) - 1);
+      expect(control.right).toBeLessThanOrEqual(
+        Math.min(profile.width, fitted.x + fitted.width) + 1,
+      );
+      expect(control.top).toBeGreaterThanOrEqual(Math.max(0, fitted.y) - 1);
+      expect(control.bottom).toBeLessThanOrEqual(
+        Math.min(profile.height, fitted.y + fitted.height) + 1,
+      );
+      const gapX = Math.max(control.left - point.x, point.x - control.right, 0);
+      const gapY = Math.max(control.top - point.y, point.y - control.bottom, 0);
+      expect(Math.hypot(gapX, gapY)).toBeGreaterThan(radius);
     }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(profile.width + 1);
-    const { point, radius } = await joystickTouch(page, 1);
     expect(radius * 2).toBeGreaterThanOrEqual(44);
     expect(point.x - radius).toBeGreaterThanOrEqual(0);
     expect(point.y + radius).toBeLessThanOrEqual(profile.height);
+    expect(
+      await page.locator("#game-canvas").evaluate(
+        (canvas, points) =>
+          points.every(
+            ({ x, y }) => document.elementFromPoint(x, y) === canvas,
+          ),
+        [
+          { x: fitted.x + fitted.width / 2, y: fitted.y + fitted.height / 2 },
+          { x: (gun.left + gun.right) / 2, y: (knife.bottom + gun.top) / 2 },
+          { x: (dash.left + gun.left) / 2, y: (gun.top + gun.bottom) / 2 },
+          { x: point.x, y: point.y },
+        ],
+      ),
+    ).toBe(true);
+
+    if (profile.width === 320) {
+      expect(fitted.width / fitted.height).toBeGreaterThan(9 / 16);
+    }
 
     if (profile.height === 844) {
+      expect(fitted.width / fitted.height).toBeCloseTo(9 / 16);
       const liveRegion = page.locator("#game-announcement");
       const initialAnnouncement = await liveRegion.textContent();
       for (let attempt = 0; attempt < 30; attempt += 1) {

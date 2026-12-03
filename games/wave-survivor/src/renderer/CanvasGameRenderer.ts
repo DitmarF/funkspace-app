@@ -47,6 +47,12 @@ const BOSS_LABEL_MIN_Y = 72;
 const BOSS_LABEL_VIEW_INSET = 2;
 const BOSS_LABEL_JOYSTICK_GAP = 4;
 const BOSS_LABEL_FONT_SIZE = 12;
+const CONTROL_OVERLAY_GAP_CSS_PIXELS = 4;
+const BOSS_ENTRY_FIRST_CHEVRON_INSET = 6;
+const BOSS_ENTRY_LAST_CHEVRON_INSET = 16;
+const BOSS_ENTRY_CHEVRON_DEPTH = 8;
+const BOSS_ENTRY_CHEVRON_HALF_WIDTH = 12;
+const BOSS_ENTRY_CHEVRON_LINE_WIDTH = 3;
 const ENEMY_LINE_WIDTH = 2;
 const PLAYER_INVULNERABILITY_RING_GAP = 4;
 const PLAYER_INVULNERABILITY_RING_LINE_WIDTH = 2;
@@ -85,6 +91,15 @@ function getBrowserDevicePixelRatio(): number {
   return typeof window === "undefined" ? 1 : window.devicePixelRatio;
 }
 
+function doBoundsOverlap(first: Bounds, second: Bounds): boolean {
+  return (
+    first.x < second.x + second.width &&
+    first.x + first.width > second.x &&
+    first.y < second.y + second.height &&
+    first.y + first.height > second.y
+  );
+}
+
 /**
  * Canvas ownership boundary for Wave Survivor.
  *
@@ -101,6 +116,9 @@ export class CanvasGameRenderer implements GamePresentationPort {
   private latestSnapshot: GameRenderSnapshot | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private theme: GameTheme | null;
+  private controlOverlays: readonly HTMLElement[];
+  private controlOverlayBoundsFromBottom: readonly Bounds[] = [];
+  private controlOverlayBoundsFromRight: readonly Bounds[] = [];
 
   constructor(
     options: GameMountOptions,
@@ -111,6 +129,12 @@ export class CanvasGameRenderer implements GamePresentationPort {
     this.canvas = options.canvas;
     this.context = options.canvas.getContext("2d");
     this.theme = options.theme;
+    const overlay = options.controlOverlay;
+    this.controlOverlays = overlay
+      ? "getBoundingClientRect" in overlay
+        ? [overlay]
+        : [...overlay]
+      : [];
 
     this.resizeToViewport(options.viewport, devicePixelRatio);
     this.observeResize(options.viewport);
@@ -184,6 +208,7 @@ export class CanvasGameRenderer implements GamePresentationPort {
       this.canvas.height = resolution.backingHeight;
     }
     this.screenControls?.setScreenLayout(this.layout);
+    this.updateControlOverlayBounds();
     if (!size) return;
     if (this.latestSnapshot && this.screenControls) {
       this.latestSnapshot = {
@@ -643,6 +668,21 @@ export class CanvasGameRenderer implements GamePresentationPort {
           }
         }
       }
+      for (const controlBounds of this.controlOverlayBoundsFromBottom) {
+        if (
+          doBoundsOverlap(
+            {
+              x: x - halfWidth,
+              y: y - topOffset,
+              width: labelWidth,
+              height: labelHeight,
+            },
+            controlBounds,
+          )
+        ) {
+          y = Math.max(topOffset, controlBounds.y - labelHeight + topOffset);
+        }
+      }
       context.fillStyle = this.theme.colors.background;
       context.fillRect(x - halfWidth, y - topOffset, labelWidth, labelHeight);
       context.fillStyle = this.theme.colors.effect;
@@ -680,25 +720,70 @@ export class CanvasGameRenderer implements GamePresentationPort {
       },
       view,
     );
-    const horizontalInset = inwardX === 0 ? 12 : 0;
-    const verticalInset = inwardY === 0 ? 12 : 0;
-    const anchorX = Math.max(
+    const horizontalInset = inwardX === 0 ? BOSS_ENTRY_CHEVRON_HALF_WIDTH : 0;
+    const verticalInset = inwardY === 0 ? BOSS_ENTRY_CHEVRON_HALF_WIDTH : 0;
+    let anchorX = Math.max(
       horizontalInset,
       Math.min(view.width - horizontalInset, anchor.x),
     );
-    const anchorY = Math.max(
+    let anchorY = Math.max(
       verticalInset,
       Math.min(view.height - verticalInset, anchor.y),
     );
+    if (
+      this.controlOverlayBoundsFromBottom.length > 0 &&
+      (inwardX < 0 || inwardY < 0)
+    ) {
+      const fromRight = inwardX < 0;
+      const obstructions = fromRight
+        ? this.controlOverlayBoundsFromRight
+        : this.controlOverlayBoundsFromBottom;
+      const halfStroke = BOSS_ENTRY_CHEVRON_LINE_WIDTH / 2;
+      const along =
+        BOSS_ENTRY_LAST_CHEVRON_INSET + BOSS_ENTRY_CHEVRON_DEPTH + halfStroke;
+      const across = BOSS_ENTRY_CHEVRON_HALF_WIDTH + halfStroke;
+      const depth = along - BOSS_ENTRY_FIRST_CHEVRON_INSET + halfStroke;
+      const outerInset = BOSS_ENTRY_FIRST_CHEVRON_INSET - halfStroke;
+      for (const controlBounds of obstructions) {
+        if (
+          doBoundsOverlap(
+            {
+              x: anchorX - (fromRight ? along : across),
+              y: anchorY - (fromRight ? across : along),
+              width: fromRight ? depth : across * 2,
+              height: fromRight ? across * 2 : depth,
+            },
+            controlBounds,
+          )
+        ) {
+          // Move the marker down its existing entry lane without changing its aim.
+          if (fromRight)
+            anchorX = Math.max(along, controlBounds.x + outerInset);
+          else anchorY = Math.max(along, controlBounds.y + outerInset);
+        }
+      }
+    }
     this.context.strokeStyle = this.theme.colors.effect;
-    this.context.lineWidth = 3;
+    this.context.lineWidth = BOSS_ENTRY_CHEVRON_LINE_WIDTH;
     this.context.beginPath();
-    for (const inset of [6, 16]) {
+    for (const inset of [
+      BOSS_ENTRY_FIRST_CHEVRON_INSET,
+      BOSS_ENTRY_LAST_CHEVRON_INSET,
+    ]) {
       const x = anchorX + inwardX * inset;
       const y = anchorY + inwardY * inset;
-      this.context.moveTo(x - inwardY * 12, y + inwardX * 12);
-      this.context.lineTo(x + inwardX * 8, y + inwardY * 8);
-      this.context.lineTo(x + inwardY * 12, y - inwardX * 12);
+      this.context.moveTo(
+        x - inwardY * BOSS_ENTRY_CHEVRON_HALF_WIDTH,
+        y + inwardX * BOSS_ENTRY_CHEVRON_HALF_WIDTH,
+      );
+      this.context.lineTo(
+        x + inwardX * BOSS_ENTRY_CHEVRON_DEPTH,
+        y + inwardY * BOSS_ENTRY_CHEVRON_DEPTH,
+      );
+      this.context.lineTo(
+        x + inwardY * BOSS_ENTRY_CHEVRON_HALF_WIDTH,
+        y - inwardX * BOSS_ENTRY_CHEVRON_HALF_WIDTH,
+      );
     }
     this.context.stroke();
     this.context.fillStyle = this.theme.colors.effect;
@@ -942,10 +1027,49 @@ export class CanvasGameRenderer implements GamePresentationPort {
   private observeResize(target: HTMLElement): void {
     if (typeof ResizeObserver === "undefined") return;
 
-    this.resizeObserver = new ResizeObserver(([entry]) => {
-      this.resizeToViewport(target, undefined, entry?.contentRect);
+    this.resizeObserver = new ResizeObserver((entries) => {
+      if (this.destroyed) return;
+      const viewportEntry = entries.find((entry) => entry.target === target);
+      if (viewportEntry) {
+        this.resizeToViewport(target, undefined, viewportEntry.contentRect);
+      } else {
+        this.updateControlOverlayBounds();
+        this.drawFrame();
+      }
     });
     this.resizeObserver.observe(target);
+    for (const overlay of this.controlOverlays) {
+      this.resizeObserver.observe(overlay, { box: "border-box" });
+    }
+  }
+
+  private updateControlOverlayBounds(): void {
+    this.controlOverlayBoundsFromBottom = [];
+    this.controlOverlayBoundsFromRight = [];
+    if (!this.controlOverlays.length || !this.canvas || !this.layout) return;
+
+    const field = this.canvas.getBoundingClientRect();
+    const { scale } = this.layout.fit;
+    const gap = CONTROL_OVERLAY_GAP_CSS_PIXELS;
+    const bounds: Bounds[] = [];
+    for (const element of this.controlOverlays) {
+      const overlay = element.getBoundingClientRect();
+      const left = Math.max(field.left, overlay.left);
+      const top = Math.max(field.top, overlay.top);
+      const right = Math.min(field.right, overlay.right);
+      const bottom = Math.min(field.bottom, overlay.bottom);
+      if (left >= right || top >= bottom) continue;
+
+      bounds.push({
+        x: (left - field.left - gap) / scale,
+        y: (top - field.top - gap) / scale,
+        width: (right - left + 2 * gap) / scale,
+        height: (bottom - top + 2 * gap) / scale,
+      });
+    }
+    // Visit regions from the edge inward so a relocated cue clears the next.
+    this.controlOverlayBoundsFromBottom = bounds.sort((a, b) => b.y - a.y);
+    this.controlOverlayBoundsFromRight = [...bounds].sort((a, b) => b.x - a.x);
   }
 
   destroy(): void {
@@ -954,6 +1078,9 @@ export class CanvasGameRenderer implements GamePresentationPort {
     this.destroyed = true;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.controlOverlays = [];
+    this.controlOverlayBoundsFromBottom = [];
+    this.controlOverlayBoundsFromRight = [];
     this.screenControls?.setScreenLayout(null);
     this.layout = null;
     this.lastValidLogicalViewSize = null;

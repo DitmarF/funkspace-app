@@ -2,9 +2,10 @@
 
 - **Branch:** `feature/wave-survivor`.
 - **Base revision:** `606a1ee89da5379daa9f98a83a88694d29521f67` (WS-R2.6).
-- **Status:** Automated checks passed for the latest R2.7 build on 2026-12-02.
-  Dimi accepted the current weapon tuning for this pass. Full keyboard and
-  physical-phone acceptance is pending.
+- **Status:** Automated checks passed for the compact control overlay on 2026-12-03.
+  Dimi accepted the weapon tuning on 2026-12-02 and the compact
+  control placement for this prototype on 2026-12-03. Full keyboard
+  and physical-phone acceptance is pending.
 - **Related:** [Delivery plan](../features/wave-survivor-delivery-plan.md#ws-r2-implement-weapons-dash-and-combined-controls)
   and [WS-R1.5 closure](ws-r1.5-camera-and-device-validation.md).
 
@@ -220,10 +221,72 @@ The revised source diff SHA-256 is
 The rebuilt demo uses `assets/index-D9imzqjL.js`. Logs and screenshots are
 in `ws-r2-wide-fan-2026-12-02.QIOdS0` in the local artifacts directory.
 
+## Playfield control overlay (2026-12-03)
+
+The first standalone overlay followed Dimi's phone sketch. The left joystick
+stayed over the playfield. Knife, Gun and Shotgun formed one row in the
+lower right, above a wide Dash button. Selected firearm status is above
+the row, and Dash readiness appears inside its button. The buttons keep
+their positions when status changes and the gaps pass touches to the
+Canvas.
+
+The layout keeps the overlay inside the fitted playfield. Short layouts
+give the playfield enough height for the controls to sit below the
+player. The renderer measures the overlay as it lays out the Canvas so
+charger action labels and entry chevrons can clear the controls.
+
+The game suite passed 1,160 tests in 74 files and the standalone Playwright
+suite passed 33 tests. The browser suite exercised both thumb orders,
+rotation during capture and focus across the native buttons. Package
+typecheck, frontend validation typecheck, ten frontend game tests, scoped
+ESLint, formatting, and the production demo build passed.
+
+A separate Chromium production check passed seven profiles, including
+320 × 480, 640 × 360, 390 × 844, 390 × 600 at 200% root text, and dark and
+forced-colors reduced-motion modes. Button targets measured at least 44 CSS
+pixels, with at least 8 CSS pixels between the controls and stick. At 200%
+text, the controls fit in view and the lower status can be reached by scrolling.
+
+The source diff SHA-256 against `283b10c` is
+`3f2780b2c42d42f0c7e167f59093b027180e70d030b579a72a1a5128be0b8f05`.
+The rebuilt demo uses `assets/index-CWd6N1Bk.js`. Logs and screenshots are
+in `ws-r2-ui-overlay-2026-12-03.Zdb61E` in the local artifacts directory.
+
+### Compact right-edge stack
+
+After trying the first overlay, Dimi drew a second layout to free more of
+the field. The accepted layout keeps the joystick in the lower left and
+stacks Knife, Gun and Shotgun along the right edge. The narrower Dash
+sits below the stack, anchored in the lower-right corner. The weapon stack
+and Dash have separate bounds so touch input and charger cues can use the
+open space above Dash and beside the stack.
+
+Review the layout once weapon graphics are integrated in the standalone
+demo. Check that the three weapons are distinguishable at phone size while
+steering, selection and ammo remain easy to read, and the graphics fit
+with the current touch targets and playfield clearance. Keep accessible
+weapon names when replacing the visible text labels with artwork.
+
+The game suite passed 1,161 tests and standalone Playwright passed 33.
+Package and frontend typechecks, ten frontend game tests, scoped ESLint,
+and the production build passed. A production Chromium check passed the
+same seven profiles as the first overlay. At 390 × 844, Dash measures
+about 136 × 48 CSS pixels. Across the profiles, the buttons measure at
+least 44 CSS pixels per side, stay fixed through status changes, and
+leave pointer access beside the weapon stack. At 200% root text, all
+controls fit and the lower status is reachable by scrolling.
+
+The source diff SHA-256 against `283b10c` is
+`877ccbcc280f40a1ed954eaa33025230b0df37df632f0886f30f87fb86734505`.
+The rebuilt demo uses `assets/index-5UbZBvpt.js`. Logs and screenshots are
+in `ws-r2-ui-stack-2026-12-03.hjqsVz` in the local artifacts directory.
+
 ## Physical playtest
 
 On 2026-12-02, Dimi reported that the latest weapon tuning worked fine and
-asked to keep it for now. He plans to continue with the UI updates.
+asked to keep it for now. On 2026-12-03, he reported that the compact
+control layout was much better and agreed to revisit it after the graphics
+are added.
 The full device sequence below remains pending.
 
 Serve the production demo on the development Mac

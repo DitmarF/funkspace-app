@@ -61,7 +61,7 @@ const resizeObservers: ResizeObserverMock[] = [];
 class ResizeObserverMock {
   readonly disconnect = vi.fn();
   readonly observe = vi.fn((target: Element) => {
-    this.target = target;
+    this.target ??= target;
   });
   private target: Element | null = null;
 
@@ -69,15 +69,15 @@ class ResizeObserverMock {
     resizeObservers.push(this);
   }
 
-  emit(width: number, height: number): void {
-    if (this.target) {
-      Object.defineProperties(this.target, {
+  emit(width: number, height: number, target = this.target): void {
+    if (target) {
+      Object.defineProperties(target, {
         clientHeight: { configurable: true, value: Math.round(height) },
         clientWidth: { configurable: true, value: Math.round(width) },
       });
     }
     this.callback(
-      [{ contentRect: { width, height } } as ResizeObserverEntry],
+      [{ target, contentRect: { width, height } } as ResizeObserverEntry],
       this as unknown as ResizeObserver,
     );
   }
@@ -329,6 +329,145 @@ describe("CanvasGameRenderer", () => {
     renderer.destroy();
   });
 
+  it("lifts the charger label on control-overlay resize without measuring during frames", () => {
+    vi.stubGlobal("ResizeObserver", ResizeObserverMock);
+    const { canvas, container, context } = createCanvas(180, 320);
+    const measureCanvas = vi.fn(() => ({
+      left: 20,
+      top: 40,
+      right: 200,
+      bottom: 360,
+    }));
+    let overlayTop = 300;
+    const measureOverlay = vi.fn(() => ({
+      left: 110,
+      top: overlayTop,
+      right: 196,
+      bottom: 356,
+    }));
+    Object.assign(canvas, { getBoundingClientRect: measureCanvas });
+    const controlOverlay = {
+      getBoundingClientRect: measureOverlay,
+    } as unknown as HTMLElement;
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      controlOverlay,
+      theme: initialTheme,
+    });
+    const snapshot = createRenderSnapshot({
+      joystick: null,
+      enemies: [
+        {
+          id: 1,
+          phase: "active",
+          x: 280,
+          y: 588,
+          collisionRadius: 24,
+          bossAction: { phase: "wind-up", secondsRemaining: 0.8 },
+        },
+      ],
+    });
+
+    renderer.render(snapshot);
+    renderer.render(snapshot);
+    expect(context.fillText).toHaveBeenCalledWith("WIND-UP 0.8s", 214, 480);
+    expect(context.fillRect).toHaveBeenCalledWith(70, 476, 288, 36);
+    expect(measureCanvas).toHaveBeenCalledOnce();
+    expect(measureOverlay).toHaveBeenCalledOnce();
+
+    const observer = resizeObservers[0]!;
+    expect(observer.observe).toHaveBeenNthCalledWith(1, container);
+    expect(observer.observe).toHaveBeenNthCalledWith(2, controlOverlay, {
+      box: "border-box",
+    });
+    overlayTop = 280;
+    observer.emit(86, 76, controlOverlay);
+    expect(context.fillText).toHaveBeenCalledWith("WIND-UP 0.8s", 214, 440);
+    expect(context.fillRect).toHaveBeenCalledWith(70, 436, 288, 36);
+    expect(measureOverlay).toHaveBeenCalledTimes(2);
+
+    renderer.destroy();
+    observer.emit(86, 76, controlOverlay);
+    expect(observer.disconnect).toHaveBeenCalledOnce();
+    expect(measureOverlay).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves the open corner and clears both controls along a bottom entry lane", () => {
+    vi.stubGlobal("ResizeObserver", ResizeObserverMock);
+    const { canvas, container, context } = createCanvas(360, 640);
+    Object.assign(canvas, {
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 360,
+        bottom: 640,
+      }),
+    });
+    const weapons = {
+      getBoundingClientRect: () => ({
+        left: 286,
+        top: 475,
+        right: 352,
+        bottom: 574,
+      }),
+    } as HTMLElement;
+    const dash = {
+      getBoundingClientRect: () => ({
+        left: 224,
+        top: 574,
+        right: 352,
+        bottom: 632,
+      }),
+    } as HTMLElement;
+    const renderer = new CanvasGameRenderer({
+      canvas,
+      viewport: container,
+      theme: initialTheme,
+      controlOverlay: [weapons, dash] as const,
+    });
+    expect(
+      resizeObservers[0]?.observe.mock.calls.map(([target]) => target),
+    ).toEqual([container, weapons, dash]);
+    renderer.render(
+      createRenderSnapshot({
+        joystick: null,
+        enemies: [
+          {
+            id: 1,
+            phase: "active",
+            x: 190,
+            y: 570,
+            collisionRadius: 24,
+            bossAction: { phase: "wind-up", secondsRemaining: 0.8 },
+          },
+        ],
+      }),
+    );
+    expect(context.fillRect).toHaveBeenCalledWith(118, 524, 144, 18);
+    expect(context.fillText).toHaveBeenCalledWith("WIND-UP 0.8s", 190, 526);
+
+    renderer.render(
+      createRenderSnapshot({
+        joystick: null,
+        enemies: [
+          {
+            id: 1,
+            phase: "entering",
+            x: 315,
+            y: 680,
+            collisionRadius: 24,
+            entryWarning: "boss",
+            bossEntrySide: "bottom",
+          },
+        ],
+      }),
+    );
+    expect(context.moveTo).toHaveBeenCalledWith(312, 469.5);
+    expect(context.lineTo).toHaveBeenCalledWith(300, 461.5);
+    renderer.destroy();
+  });
+
   it("removes action warnings when the boss dies or disappears", () => {
     const { canvas, container, context } = createCanvas(360, 640);
     const renderer = new CanvasGameRenderer(
@@ -405,6 +544,64 @@ describe("CanvasGameRenderer", () => {
     expect(context.fillText).not.toHaveBeenCalledWith("BOSS INCOMING", 180, 30);
     renderer.destroy();
   });
+
+  it.each([
+    ["right", 390, 600, 214.5, 548, 206.5, 560],
+    ["bottom", 315, 680, 312, 514.5, 300, 506.5],
+  ] as const)(
+    "keeps the %s boss entry chevron clear of the overlay on its existing lane",
+    (bossEntrySide, x, y, startX, startY, tipX, tipY) => {
+      const { canvas, container, context } = createCanvas(360, 640);
+      Object.assign(canvas, {
+        getBoundingClientRect: () => ({
+          left: 20,
+          top: 40,
+          right: 380,
+          bottom: 680,
+        }),
+      });
+      const controlOverlay = {
+        getBoundingClientRect: () => ({
+          left: 240,
+          top: 560,
+          right: 376,
+          bottom: 676,
+        }),
+      } as HTMLElement;
+      const renderer = new CanvasGameRenderer({
+        canvas,
+        viewport: container,
+        controlOverlay,
+        theme: initialTheme,
+      });
+      renderer.render(
+        createRenderSnapshot({
+          joystick: null,
+          enemies: [
+            {
+              id: 1,
+              phase: "entering",
+              x,
+              y,
+              collisionRadius: 24,
+              entryWarning: "boss",
+              bossEntrySide,
+            },
+          ],
+        }),
+      );
+
+      expect(context.moveTo).toHaveBeenCalledWith(startX, startY);
+      expect(context.lineTo).toHaveBeenCalledWith(tipX, tipY);
+      expect(context.fillText).toHaveBeenCalledWith("BOSS INCOMING", 180, 30);
+      expect(context.fillText).toHaveBeenCalledWith(
+        "Move clear of the entry lane",
+        180,
+        49,
+      );
+      renderer.destroy();
+    },
+  );
 
   it("points along the accepted lane when the boss is visible on the right", () => {
     const { canvas, container, context } = createCanvas(360, 640);

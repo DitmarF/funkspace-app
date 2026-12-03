@@ -4,6 +4,7 @@ const canvas = document.querySelector("#game-canvas");
 const viewport = document.querySelector("#game-viewport");
 const inputScope = document.querySelector("#game-input-scope");
 const actions = document.querySelector("#game-actions");
+const weaponControls = document.querySelector("#game-weapon-controls");
 const ammo = document.querySelector("#game-ammo");
 const ammoCount = document.querySelector("#game-ammo-count");
 const reloadState = document.querySelector("#game-reload-state");
@@ -30,6 +31,7 @@ if (
   !(viewport instanceof HTMLElement) ||
   !(inputScope instanceof HTMLElement) ||
   !(actions instanceof HTMLElement) ||
+  !(weaponControls instanceof HTMLElement) ||
   !(ammo instanceof HTMLElement) ||
   !(ammoCount instanceof HTMLElement) ||
   !(reloadState instanceof HTMLElement) ||
@@ -204,6 +206,7 @@ const game = createGame({
   canvas,
   viewport,
   keyboardScope: inputScope,
+  controlOverlay: [weaponControls, dashButton],
   onStatusChange: (status) => {
     setText(wave, `Wave: ${status.waveNumber}`);
     setText(
